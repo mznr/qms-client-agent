@@ -1,20 +1,32 @@
 package com.zafta.client.agent.config;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
-import com.fasterxml.jackson.dataformat.yaml.YAMLGenerator;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.dataformat.yaml.YAMLMapper;
+import tools.jackson.dataformat.yaml.YAMLWriteFeature;
 import com.zafta.client.agent.config.pojos.RootConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.File;
-import java.io.IOException;
 
 public class YamlConfigService {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(YamlConfigService.class);
 
+    private final File configFileOverride;
+
+    public YamlConfigService() {
+        this(null);
+    }
+
+    public YamlConfigService(File configFileOverride) {
+        this.configFileOverride = configFileOverride;
+    }
+
     private File resolveConfigFile() {
+        if (configFileOverride != null) {
+            return configFileOverride;
+        }
         String[] locations = {
                 "config/application.yml",
                 "./config/application.yml",
@@ -33,10 +45,9 @@ public class YamlConfigService {
     }
 
     private final ObjectMapper mapper =
-            new ObjectMapper(
-                    new YAMLFactory()
-                    .disable(YAMLGenerator.Feature.WRITE_DOC_START_MARKER)
-            );
+            YAMLMapper.builder()
+                    .disable(YAMLWriteFeature.WRITE_DOC_START_MARKER)
+                    .build();
 
     public ApplicationSettings load() {
         try {

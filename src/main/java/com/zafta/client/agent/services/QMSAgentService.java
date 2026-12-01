@@ -1,6 +1,6 @@
 package com.zafta.client.agent.services;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.github.kwhat.jnativehook.GlobalScreen;
 import com.github.kwhat.jnativehook.NativeHookException;
 import com.github.kwhat.jnativehook.dispatcher.VoidDispatchService;
@@ -39,6 +39,7 @@ public class QMSAgentService implements NativeKeyListener, StatusCodes {
         System.setProperty("java.awt.headless", "false");
     }
     private final QMSClient qmsClient;
+    private final ObjectMapper objectMapper;
 
     @Value("${zafta.counter.id}")
     private int counterId;
@@ -159,10 +160,10 @@ public class QMSAgentService implements NativeKeyListener, StatusCodes {
                 return;
             }
 
-            ObjectMapper mapper = new ObjectMapper();
+            
 
             int waitingInQueue =
-                    mapper.convertValue(
+                    objectMapper.convertValue(
                             responseMessage.getPayload(),
                             Integer.class);
 
@@ -184,10 +185,10 @@ public class QMSAgentService implements NativeKeyListener, StatusCodes {
                 return;
             }
 
-            ObjectMapper mapper = new ObjectMapper();
+            
 
             boolean waitingState =
-                    mapper.convertValue(
+                    objectMapper.convertValue(
                             responseMessage.getPayload(),
                             Boolean.class);
             if(waitingState){
@@ -217,10 +218,10 @@ public class QMSAgentService implements NativeKeyListener, StatusCodes {
                 showNotification(notificationMessage,TrayIcon.MessageType.WARNING);
             return;
         }
-        ObjectMapper mapper = new ObjectMapper();
+        
 
         ApplicationInfo applicationInfo =
-                mapper.convertValue(
+                objectMapper.convertValue(
                         responseMessage.getPayload(),
                         ApplicationInfo.class);
 
@@ -254,10 +255,10 @@ public class QMSAgentService implements NativeKeyListener, StatusCodes {
            }
             return;
         }
-        ObjectMapper mapper = new ObjectMapper();
+        
 
         InvokeNextResponse invokeNextResponse =
-                mapper.convertValue(
+                objectMapper.convertValue(
                         responseMessage.getPayload(),
                         InvokeNextResponse.class);
 

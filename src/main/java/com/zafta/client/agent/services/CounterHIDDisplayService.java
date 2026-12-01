@@ -1,6 +1,6 @@
 package com.zafta.client.agent.services;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.zafta.client.agent.feign.QMSClient;
 import com.zafta.client.agent.mappers.GenericMapper;
 import com.zafta.client.agent.models.CounterDotMatrixDisplayConfig;
@@ -39,6 +39,7 @@ public class CounterHIDDisplayService implements HidServicesListener {
     private final GenericMapper mapper;
 
     private final QMSClient qmsClient;
+    private final ObjectMapper objectMapper;
 
     @Value("${zafta.counter.id}")
     private int counterId;
@@ -338,9 +339,9 @@ public class CounterHIDDisplayService implements HidServicesListener {
             LOGGER.info(responseMessage.getContent());
             return null;
         }
-        ObjectMapper mapper = new ObjectMapper();
+        
 
-        return mapper.convertValue(
+        return objectMapper.convertValue(
                 responseMessage.getPayload(),
                 CounterDotMatrixDisplayConfig.class);
     }
@@ -352,9 +353,9 @@ public class CounterHIDDisplayService implements HidServicesListener {
             LOGGER.info(responseMessage.getContent());
             return null;
         }
-        ObjectMapper mapper = new ObjectMapper();
+        
 
-        return mapper.convertValue(
+        return objectMapper.convertValue(
                 responseMessage.getPayload(),
                 LEDBlinkingConfig.class);
     }
