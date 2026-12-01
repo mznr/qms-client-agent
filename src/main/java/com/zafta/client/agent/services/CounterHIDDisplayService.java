@@ -182,8 +182,10 @@ public class CounterHIDDisplayService implements HidServicesListener {
 
             //int currentDisplayId = counter.getDisplayId();
             if (newDisplayId != currentDisplayId) {
+                LOGGER.info("Trying to set Id on counter display");
                 delay(1000);
                 setIdOnCounterDotMatrixDisplay(currentDisplayId, newDisplayId);
+                LOGGER.info("set Id on counter display completed");
                 updateCounter(
                         CounterUpdateRequest.builder()
                                 .id(counter.getId())
