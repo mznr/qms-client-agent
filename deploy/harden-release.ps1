@@ -1,6 +1,8 @@
 param(
     [string]$ProjectDir = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path,
     [string]$SigningCertThumbprint = "",
+    [string]$PfxPath = "",
+    [string]$PfxPassword = $env:QMS_SIGNING_PFX_PASSWORD,
     [string]$TimestampUrl = "http://timestamp.digicert.com"
 )
 
@@ -30,7 +32,7 @@ if ($exeFiles.Count -eq 0) {
     throw "No .exe installer found in $distDir. Run 'mvn clean package -Phardened -DskipTests' first."
 }
 
-if (-not [string]::IsNullOrWhiteSpace($SigningCertThumbprint)) {
+if (-not [string]::IsNullOrWhiteSpace($SigningCertThumbprint) -or -not [string]::IsNullOrWhiteSpace($PfxPath)) {
     $signTool = Get-Command "signtool.exe" -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
     if (-not $signTool) {
         $signTool = Get-ChildItem -Path "C:\Program Files (x86)\Windows Kits\10\bin" -Filter "signtool.exe" -Recurse -ErrorAction SilentlyContinue |
@@ -42,15 +44,54 @@ if (-not [string]::IsNullOrWhiteSpace($SigningCertThumbprint)) {
         throw "signtool.exe not found on PATH or in Windows Kits 10 x64 bin."
     }
 
+    $signArgsBase = @("sign", "/fd", "SHA256")
+    if (-not [string]::IsNullOrWhiteSpace($PfxPath)) {
+        if (-not (Test-Path $PfxPath)) {
+            throw "Signing PFX file not found: $PfxPath"
+        }
+        $signArgsBase += @("/f", (Resolve-Path $PfxPath).Path)
+        if (-not [string]::IsNullOrWhiteSpace($PfxPassword)) {
+            $signArgsBase += @("/p", $PfxPassword)
+        }
+    } else {
+        $cleanThumb = ($SigningCertThumbprint -replace "\s+", "").ToUpperInvariant()
+        $userCert = Get-ChildItem "Cert:\CurrentUser\My" -ErrorAction SilentlyContinue | Where-Object { $_.Thumbprint -eq $cleanThumb } | Select-Object -First 1
+        $machineCert = Get-ChildItem "Cert:\LocalMachine\My" -ErrorAction SilentlyContinue | Where-Object { $_.Thumbprint -eq $cleanThumb } | Select-Object -First 1
+        $certObj = if ($userCert) { $userCert } else { $machineCert }
+        if (-not $certObj) {
+            throw "Certificate with SHA-1 thumbprint '$cleanThumb' not found in Cert:\CurrentUser\My or Cert:\LocalMachine\My."
+        }
+        if (-not $certObj.HasPrivateKey) {
+            throw "Certificate '$cleanThumb' does not have an associated private key required for signing."
+        }
+        $hasCodeSignEku = ($certObj.EnhancedKeyUsageList | Where-Object { $_.ObjectId -eq "1.3.6.1.5.5.7.3.3" }).Count -gt 0
+        if (-not $hasCodeSignEku) {
+            throw "Certificate '$cleanThumb' ($($certObj.Subject)) lacks the Code Signing EKU (1.3.6.1.5.5.7.3.3)."
+        }
+        if ($machineCert -and -not $userCert) {
+            $signArgsBase += "/sm"
+        }
+        $signArgsBase += @("/sha1", $cleanThumb)
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($TimestampUrl)) {
+        $signArgsBase += @("/tr", $TimestampUrl, "/td", "SHA256")
+    } else {
+        Write-Host "[harden-release] -TimestampUrl is empty; signing without RFC 3161 timestamp."
+    }
+
     foreach ($exe in $exeFiles) {
         Write-Host "[harden-release] Signing $($exe.Name)..."
-        & $signTool sign /fd SHA256 /tr $TimestampUrl /td SHA256 /sha1 $SigningCertThumbprint $exe.FullName
+        $fullArgs = $signArgsBase + @($exe.FullName)
+        & $signTool @fullArgs
         if ($LASTEXITCODE -ne 0) {
             throw "signtool failed for $($exe.FullName) with exit code $LASTEXITCODE"
         }
+        $sig = Get-AuthenticodeSignature -FilePath $exe.FullName
+        Write-Host "[harden-release] Signature status for $($exe.Name): $($sig.Status) (Signer: $($sig.SignerCertificate.Subject), Thumbprint: $($sig.SignerCertificate.Thumbprint))"
     }
 } else {
-    Write-Host "[harden-release] No -SigningCertThumbprint provided; skipping Authenticode signing."
+    Write-Host "[harden-release] Neither -SigningCertThumbprint nor -PfxPath provided; skipping Authenticode signing."
 }
 
 Add-Type -AssemblyName System.IO.Compression.FileSystem
