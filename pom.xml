@@ -343,6 +343,7 @@
                                     <goal>jpackage</goal>
                                 </goals>
                                 <configuration>
+                                    <destination>${project.build.directory}/dist</destination>
                                     <runtimeImage>${project.build.directory}/custom-jre</runtimeImage>
                                     <javaOptions>
                                         <option>-Dfile.encoding=UTF-8</option>
