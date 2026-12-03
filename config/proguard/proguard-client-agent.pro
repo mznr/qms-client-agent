@@ -1,0 +1,59 @@
+-dontshrink
+-dontoptimize
+-dontusemixedcaseclassnames
+-keepparameternames
+-repackageclasses 'com.zafta.client.agent.o'
+-allowaccessmodification
+-renamesourcefileattribute ProGuard
+
+-dontwarn **
+-ignorewarnings
+
+-keepattributes Exceptions,InnerClasses,Signature,EnclosingMethod,MethodParameters,*Annotation*,RuntimeVisibleAnnotations,RuntimeVisibleParameterAnnotations,RuntimeVisibleTypeAnnotations
+
+# Keep main entry points
+-keep public class com.zafta.client.agent.ClientAgentApplication {
+    public static void main(java.lang.String[]);
+}
+-keep public class com.zafta.client.agent.MyGuiApp {
+    public static void main(java.lang.String[]);
+}
+
+# Preserve serialized models, YAML POJOs, interfaces, and Feign HTTP client contracts
+-keep class com.zafta.client.agent.models.** { *; }
+-keep class com.zafta.client.agent.config.pojos.** { *; }
+-keep class com.zafta.client.agent.config.ApplicationSettings { *; }
+-keep class com.zafta.client.agent.interfaces.** { *; }
+-keep class com.zafta.client.agent.feign.** { *; }
+
+# Keep Spring bean class names unique to prevent BeanDefinition conflicts
+-keepnames @org.springframework.boot.autoconfigure.SpringBootApplication class *
+-keepnames @org.springframework.context.annotation.Configuration class *
+-keepnames @org.springframework.stereotype.Service class *
+-keepnames @org.springframework.stereotype.Component class *
+
+# Preserve Spring-invoked hooks & dependency injection members
+-keepclassmembers class * {
+    @org.springframework.context.annotation.Bean *;
+    @org.springframework.beans.factory.annotation.Autowired *;
+    @org.springframework.beans.factory.annotation.Value *;
+    @jakarta.annotation.PostConstruct *;
+    @jakarta.annotation.PreDestroy *;
+    @org.springframework.context.event.EventListener *;
+    @org.springframework.scheduling.annotation.Scheduled *;
+    @org.springframework.scheduling.annotation.Async *;
+}
+
+# Preserve JNativeHook & constructor injection signatures
+-keepclassmembers class * implements com.github.kwhat.jnativehook.keyboard.NativeKeyListener {
+    *;
+}
+-keepclassmembers @org.springframework.stereotype.Service class * {
+    public <init>(...);
+}
+-keepclassmembers @org.springframework.stereotype.Component class * {
+    public <init>(...);
+}
+-keepclassmembers @org.springframework.context.annotation.Configuration class * {
+    public <init>(...);
+}

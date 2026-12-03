@@ -1,5 +1,6 @@
 package com.zafta.client.agent;
 
+import com.zafta.client.agent.system.RuntimeIntegrityGuard;
 import com.zafta.client.agent.system.SingleInstanceLock;
 import com.zafta.client.agent.ui.MainFrame;
 import com.zafta.client.agent.ui.UIInitializer;
@@ -10,6 +11,7 @@ import java.awt.*;
 public class MyGuiApp {
 
     public static void main(String[] args) {
+        RuntimeIntegrityGuard.enforceOnBootstrap();
         if (SingleInstanceLock.isAlreadyRunning()) {
             JOptionPane.showMessageDialog(
                     null,

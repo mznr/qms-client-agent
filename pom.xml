@@ -97,6 +97,14 @@
     <build>
         <plugins>
             <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <configuration>
+                    <parameters>true</parameters>
+                </configuration>
+            </plugin>
+
+            <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
                 <configuration>
@@ -160,6 +168,9 @@
                             <resources>
                                 <resource>
                                     <directory>config</directory>
+                                    <excludes>
+                                        <exclude>proguard/**</exclude>
+                                    </excludes>
                                 </resource>
                             </resources>
                         </configuration>
@@ -247,4 +258,106 @@
             </resource>
         </resources>
     </build>
+
+    <profiles>
+        <profile>
+            <id>hardened</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-compiler-plugin</artifactId>
+                        <configuration>
+                            <debug>false</debug>
+                            <parameters>true</parameters>
+                        </configuration>
+                    </plugin>
+
+                    <plugin>
+                        <groupId>org.codehaus.mojo</groupId>
+                        <artifactId>exec-maven-plugin</artifactId>
+                        <version>3.5.0</version>
+                        <executions>
+                            <execution>
+                                <id>prepare-obfuscation-and-jre</id>
+                                <phase>prepare-package</phase>
+                                <goals>
+                                    <goal>exec</goal>
+                                </goals>
+                                <configuration>
+                                    <executable>powershell</executable>
+                                    <arguments>
+                                        <argument>-NoProfile</argument>
+                                        <argument>-ExecutionPolicy</argument>
+                                        <argument>Bypass</argument>
+                                        <argument>-Command</argument>
+                                        <argument>$ErrorActionPreference = 'Stop'; $b = '${project.build.directory}'; $jre = Join-Path $b 'custom-jre'; $raw = Join-Path $b 'classes-raw'; $cls = Join-Path $b 'classes'; $mapDir = Join-Path $b 'proguard-mapping'; $jlink = Join-Path '${java.home}' 'bin\jlink.exe'; if (Test-Path $raw) { Remove-Item -Recurse -Force $raw }; Move-Item -Force $cls $raw; New-Item -ItemType Directory -Force -Path $cls, $mapDir | Out-Null; if (Test-Path $jre) { Remove-Item -Recurse -Force $jre }; &amp; $jlink --add-modules java.base,java.desktop,java.instrument,java.logging,java.management,java.naming,java.net.http,java.prefs,java.scripting,java.security.jgss,java.sql,java.xml,jdk.crypto.ec,jdk.crypto.cryptoki,jdk.unsupported --strip-debug --no-header-files --no-man-pages --compress=zip-6 --output $jre; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }</argument>
+                                    </arguments>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+
+                    <plugin>
+                        <groupId>com.github.wvengen</groupId>
+                        <artifactId>proguard-maven-plugin</artifactId>
+                        <version>2.7.0</version>
+                        <executions>
+                            <execution>
+                                <id>obfuscate-classes</id>
+                                <phase>prepare-package</phase>
+                                <goals>
+                                    <goal>proguard</goal>
+                                </goals>
+                                <configuration>
+                                    <obfuscate>true</obfuscate>
+                                    <injar>classes-raw</injar>
+                                    <outjar>classes</outjar>
+                                    <mappingFileName>proguard-mapping/client-agent-mapping.txt</mappingFileName>
+                                    <seedFileName>proguard-mapping/client-agent-seeds.txt</seedFileName>
+                                    <proguardInclude>${project.basedir}/config/proguard/proguard-client-agent.pro</proguardInclude>
+                                    <libs>
+                                        <lib>${java.home}/jmods</lib>
+                                    </libs>
+                                </configuration>
+                            </execution>
+                        </executions>
+                        <dependencies>
+                            <dependency>
+                                <groupId>com.guardsquare</groupId>
+                                <artifactId>proguard-base</artifactId>
+                                <version>7.6.1</version>
+                            </dependency>
+                        </dependencies>
+                    </plugin>
+
+                    <plugin>
+                        <groupId>org.panteleyev</groupId>
+                        <artifactId>jpackage-maven-plugin</artifactId>
+                        <version>1.8.0</version>
+                        <executions>
+                            <execution>
+                                <id>jpackage</id>
+                                <phase>package</phase>
+                                <goals>
+                                    <goal>jpackage</goal>
+                                </goals>
+                                <configuration>
+                                    <runtimeImage>${project.build.directory}/custom-jre</runtimeImage>
+                                    <javaOptions>
+                                        <option>-Dfile.encoding=UTF-8</option>
+                                        <option>-splash:app/config/splash.png</option>
+                                        <option>-XX:+DisableAttachMechanism</option>
+                                        <option>-XX:-HeapDumpOnOutOfMemoryError</option>
+                                        <option>-Dcom.sun.management.jmxremote=false</option>
+                                        <option>-Dqms.security.anti-debug.enabled=true</option>
+                                    </javaOptions>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>
