@@ -13,8 +13,9 @@ import lombok.NoArgsConstructor;
 public class CounterUpdateRequest {
     private Integer id;
     private Integer displayId;
-    private Integer userId;
+    private String agentClientPublicId;
     private String ip;
+    private Boolean ipRestricted;
     private DisplayType displayType;
     private CounterType counterType;
 }

@@ -191,7 +191,8 @@ public class CounterHIDDisplayService implements HidServicesListener {
                         CounterUpdateRequest.builder()
                                 .id(counter.getId())
                                 .displayId(newDisplayId)
-                                .userId(counter.getUserId())
+                                .agentClientPublicId(counter.getAgentClientPublicId())
+                                .ipRestricted(counter.isIpRestricted())
                                 .build()
                 );
             }

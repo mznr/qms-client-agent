@@ -17,10 +17,11 @@ public class Counter implements Serializable {
 
     private int id;
     private int displayId;
-    private int userId;
-    private String username;
+    private String agentClientPublicId;
+    private String agentClientId;
     private boolean state;
     private String ip;
+    private boolean ipRestricted;
 //    private List<QueueEntityWrapper> queues = new ArrayList<>();
 //    private List<OnlineQueueEntity> onlineQueues = new ArrayList<>();
     private DisplayType displayType;
