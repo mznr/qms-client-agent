@@ -8,6 +8,9 @@ zafta:
 qms:
   server:
     url: "http://localhost:6600"
+  auth:
+    client-id: "${QMS_AGENT_CLIENT_ID:agent_counter_1}"
+    client-secret: "${QMS_AGENT_CLIENT_SECRET:}"
 info:
   app:
     name: "QMS Client Agent"

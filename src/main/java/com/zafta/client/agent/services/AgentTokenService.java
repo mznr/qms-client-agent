@@ -1,0 +1,212 @@
+package com.zafta.client.agent.services;
+
+import com.zafta.client.agent.config.QmsAuthProperties;
+import com.zafta.client.agent.ui.AppNotifier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.awt.TrayIcon;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Map;
+import java.util.concurrent.locks.ReentrantLock;
+
+/**
+ * Manages machine authentication against QMS server (/api/v1/auth/agent/*) with thread-safe
+ * single-flight token acquisition, proactive refresh, and reactive invalidation on HTTP 401.
+ */
+@Service
+public class AgentTokenService {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(AgentTokenService.class);
+
+    private final QmsAuthProperties authProperties;
+    private final String serverBaseUrl;
+    private final JsonMapper jsonMapper;
+    private final HttpClient httpClient;
+    private final ReentrantLock tokenLock = new ReentrantLock();
+
+    private volatile String accessToken;
+    private volatile String refreshToken;
+    private volatile Instant accessExpiresAt = Instant.EPOCH;
+    private volatile Instant refreshExpiresAt = Instant.EPOCH;
+
+    @Autowired
+    public AgentTokenService(
+            QmsAuthProperties authProperties,
+            @Value("${qms.server.url:http://localhost:6600}") String serverBaseUrl) {
+        this(
+                authProperties,
+                serverBaseUrl,
+                HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build(),
+                JsonMapper.builder().build()
+        );
+    }
+
+    AgentTokenService(
+            QmsAuthProperties authProperties,
+            String serverBaseUrl,
+            HttpClient httpClient,
+            JsonMapper jsonMapper) {
+        this.authProperties = authProperties;
+        this.serverBaseUrl = normalizeBaseUrl(serverBaseUrl);
+        this.httpClient = httpClient;
+        this.jsonMapper = jsonMapper;
+    }
+
+    public String getValidAccessToken() {
+        Instant now = Instant.now();
+        long skew = Math.max(authProperties.getRefreshSkewSeconds(), 10);
+        if (accessToken != null && !accessToken.isBlank() && now.isBefore(accessExpiresAt.minusSeconds(skew))) {
+            return accessToken;
+        }
+
+        tokenLock.lock();
+        try {
+            now = Instant.now();
+            if (accessToken != null && !accessToken.isBlank() && now.isBefore(accessExpiresAt.minusSeconds(skew))) {
+                return accessToken;
+            }
+            if (refreshToken != null && !refreshToken.isBlank() && now.isBefore(refreshExpiresAt.minusSeconds(10))) {
+                if (tryRefreshToken()) {
+                    return accessToken;
+                }
+            }
+            return authenticateFresh();
+        } finally {
+            tokenLock.unlock();
+        }
+    }
+
+    public void invalidateTokens() {
+        tokenLock.lock();
+        try {
+            this.accessToken = null;
+            this.refreshToken = null;
+            this.accessExpiresAt = Instant.EPOCH;
+            this.refreshExpiresAt = Instant.EPOCH;
+        } finally {
+            tokenLock.unlock();
+        }
+    }
+
+    public void invalidateAccessTokenOnly() {
+        this.accessToken = null;
+        this.accessExpiresAt = Instant.EPOCH;
+    }
+
+    private String authenticateFresh() {
+        String clientId = authProperties.getClientId();
+        String clientSecret = authProperties.getClientSecret();
+        if (clientId == null || clientId.isBlank() || clientSecret == null || clientSecret.isBlank()) {
+            LOGGER.warn("Counter agent clientId/clientSecret are not configured under qms.auth.*");
+            AppNotifier.notify(
+                    "خطای احراز هویت",
+                    "اعتبارنامه کلاینت باجه (client-id / client-secret) تنظیم نشده است.",
+                    TrayIcon.MessageType.ERROR
+            );
+            return null;
+        }
+
+        try {
+            String payloadJson = jsonMapper.writeValueAsString(Map.of(
+                    "clientId", clientId.trim(),
+                    "clientSecret", clientSecret
+            ));
+            HttpResponse<String> response = sendAuthPost("/api/v1/auth/agent/token", payloadJson);
+            if (response.statusCode() >= 200 && response.statusCode() < 300) {
+                return applyTokenResponse(response.body());
+            }
+            LOGGER.error("Agent authentication rejected by server with HTTP {}", response.statusCode());
+            AppNotifier.notify(
+                    "خطای احراز هویت",
+                    "احراز هویت باجه با خطا مواجه شد (کد " + response.statusCode() + ").",
+                    TrayIcon.MessageType.ERROR
+            );
+            return null;
+        } catch (Exception ex) {
+            LOGGER.error("Failed to authenticate counter agent against {}: {}", serverBaseUrl, ex.getMessage());
+            return null;
+        }
+    }
+
+    private boolean tryRefreshToken() {
+        try {
+            String payloadJson = jsonMapper.writeValueAsString(Map.of("refreshToken", refreshToken));
+            HttpResponse<String> response = sendAuthPost("/api/v1/auth/agent/refresh", payloadJson);
+            if (response.statusCode() >= 200 && response.statusCode() < 300) {
+                return applyTokenResponse(response.body()) != null;
+            }
+            LOGGER.warn("Agent token refresh rejected (HTTP {}), falling back to full re-authentication", response.statusCode());
+            this.refreshToken = null;
+            this.refreshExpiresAt = Instant.EPOCH;
+            return false;
+        } catch (Exception ex) {
+            LOGGER.warn("Agent token refresh failed: {}", ex.getMessage());
+            this.refreshToken = null;
+            this.refreshExpiresAt = Instant.EPOCH;
+            return false;
+        }
+    }
+
+    private HttpResponse<String> sendAuthPost(String path, String jsonBody) throws Exception {
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(serverBaseUrl + path))
+                .timeout(Duration.ofSeconds(10))
+                .header("Content-Type", "application/json")
+                .header("X-Client-Type", "COUNTER_APP")
+                .POST(HttpRequest.BodyPublishers.ofString(jsonBody, StandardCharsets.UTF_8))
+                .build();
+        return httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+    }
+
+    private String applyTokenResponse(String rawJson) throws Exception {
+        if (rawJson == null || rawJson.isBlank()) {
+            return null;
+        }
+        JsonNode root = jsonMapper.readTree(rawJson);
+        if (!root.path("succeed").asBoolean(false)) {
+            LOGGER.warn("Agent auth endpoint returned succeed=false (statusCode={})", root.path("statusCode").asInt());
+            return null;
+        }
+        JsonNode payload = root.path("payload");
+        String newAccess = payload.path("accessToken").asString("");
+        if (newAccess.isBlank()) {
+            return null;
+        }
+        String newRefresh = payload.path("refreshToken").asString("");
+        long accessExpMs = payload.path("accessExpiresAtEpochMs").asLong(0L);
+        long refreshExpMs = payload.path("refreshExpiresAtEpochMs").asLong(0L);
+
+        this.accessToken = newAccess;
+        this.refreshToken = newRefresh.isBlank() ? null : newRefresh;
+        this.accessExpiresAt = accessExpMs > 0
+                ? Instant.ofEpochMilli(accessExpMs)
+                : Instant.now().plusSeconds(1800);
+        this.refreshExpiresAt = refreshExpMs > 0
+                ? Instant.ofEpochMilli(refreshExpMs)
+                : Instant.now().plusSeconds(43200);
+        return this.accessToken;
+    }
+
+    private static String normalizeBaseUrl(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "http://localhost:6600";
+        }
+        String trimmed = raw.trim();
+        while (trimmed.endsWith("/")) {
+            trimmed = trimmed.substring(0, trimmed.length() - 1);
+        }
+        return trimmed;
+    }
+}

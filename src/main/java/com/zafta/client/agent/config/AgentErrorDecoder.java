@@ -1,0 +1,57 @@
+package com.zafta.client.agent.config;
+
+import com.zafta.client.agent.services.AgentTokenService;
+import com.zafta.client.agent.ui.AppNotifier;
+import feign.Request;
+import feign.Response;
+import feign.RetryableException;
+import feign.codec.ErrorDecoder;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.awt.TrayIcon;
+
+/**
+ * Handles HTTP 401/403 responses from QMS server by invalidating stale agent tokens
+ * (allowing one Feign retry with a fresh RS256 token) and raising sanitized tray notifications.
+ */
+public class AgentErrorDecoder implements ErrorDecoder {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(AgentErrorDecoder.class);
+
+    private final AgentTokenService agentTokenService;
+    private final ErrorDecoder defaultDecoder = new Default();
+
+    public AgentErrorDecoder(AgentTokenService agentTokenService) {
+        this.agentTokenService = agentTokenService;
+    }
+
+    @Override
+    public Exception decode(String methodKey, Response response) {
+        int status = response.status();
+        Request request = response.request();
+
+        if (status == 401) {
+            LOGGER.warn("QMS server returned 401 for {} — invalidating cached agent token for refresh retry", methodKey);
+            agentTokenService.invalidateTokens();
+            return new RetryableException(
+                    status,
+                    "Agent authentication required for " + methodKey,
+                    request.httpMethod(),
+                    100L,
+                    request
+            );
+        }
+
+        if (status == 403) {
+            LOGGER.error("QMS server denied access (403 Forbidden) for {}", methodKey);
+            AppNotifier.notify(
+                    "عدم دسترسی",
+                    "باجه مجاز به انجام این عملیات نیست (کد 403).",
+                    TrayIcon.MessageType.ERROR
+            );
+        }
+
+        return defaultDecoder.decode(methodKey, response);
+    }
+}

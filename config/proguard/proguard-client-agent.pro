@@ -19,10 +19,13 @@
     public static void main(java.lang.String[]);
 }
 
-# Preserve serialized models, YAML POJOs, interfaces, and Feign HTTP client contracts
+# Preserve serialized models, YAML POJOs, interfaces, auth config, and Feign HTTP client contracts
 -keep class com.zafta.client.agent.models.** { *; }
 -keep class com.zafta.client.agent.config.pojos.** { *; }
 -keep class com.zafta.client.agent.config.ApplicationSettings { *; }
+-keep class com.zafta.client.agent.config.QmsAuthProperties { *; }
+-keep class com.zafta.client.agent.config.AgentErrorDecoder { *; }
+-keep class com.zafta.client.agent.services.AgentTokenService { *; }
 -keep class com.zafta.client.agent.interfaces.** { *; }
 -keep class com.zafta.client.agent.feign.** { *; }
 
