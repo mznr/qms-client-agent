@@ -26,6 +26,7 @@
 -keep class com.zafta.client.agent.config.QmsAuthProperties { *; }
 -keep class com.zafta.client.agent.config.AgentErrorDecoder { *; }
 -keep class com.zafta.client.agent.services.AgentTokenService { *; }
+-keep class com.zafta.client.agent.ui.AppNotifier$AuthStatus { *; }
 -keep class com.zafta.client.agent.interfaces.** { *; }
 -keep class com.zafta.client.agent.feign.** { *; }
 

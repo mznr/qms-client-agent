@@ -18,7 +18,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -138,5 +140,97 @@ class AgentAuthAndFeignInterceptorTest {
                 .status(403).reason("Forbidden").request(dummyReq).headers(Collections.emptyMap()).build();
         Exception decoded403 = errorDecoder.decode("QMSClient#invokeNextFromQueue", forbidden);
         assertThat(decoded403).isNotInstanceOf(RetryableException.class);
+    }
+
+    @Test
+    void authFailureNotifiesOncePerTransitionRespectsCooldownAndRecoversCleanly() throws Exception {
+        List<AppNotifier.Notification> notifications = new ArrayList<>();
+        List<AppNotifier.AuthStatus> statuses = new ArrayList<>();
+        AppNotifier.register(notifications::add);
+        AppNotifier.registerAuthStatusListener(statuses::add);
+
+        try {
+            // 1. Missing credentials notifies ONCE despite repeated heartbeat/token calls during cooldown
+            QmsAuthProperties missingProps = new QmsAuthProperties();
+            missingProps.setClientId("");
+            missingProps.setClientSecret("");
+            missingProps.setFailureCooldownSeconds(60);
+
+            java.net.http.HttpClient mockHttp = org.mockito.Mockito.mock(java.net.http.HttpClient.class);
+            AgentTokenService missingService = new AgentTokenService(
+                    missingProps, "http://localhost:6600", mockHttp, JsonMapper.builder().build());
+
+            assertThat(missingService.getValidAccessToken()).isNull();
+            assertThat(missingService.getValidAccessToken()).isNull();
+            assertThat(missingService.getValidAccessToken()).isNull();
+            assertThat(missingService.getAuthStatus()).isEqualTo(AppNotifier.AuthStatus.MISSING_CREDENTIALS);
+            assertThat(missingService.isInAuthFailureCooldown()).isTrue();
+            javax.swing.SwingUtilities.invokeAndWait(() -> {});
+            assertThat(notifications).hasSize(1);
+            assertThat(statuses).contains(AppNotifier.AuthStatus.MISSING_CREDENTIALS);
+
+            // 2. Rejected credentials (HTTP 401): notifies ONCE, respects 60s cooldown, and 401 decoder does not retry
+            notifications.clear();
+            QmsAuthProperties badProps = new QmsAuthProperties();
+            badProps.setClientId("agent_1");
+            badProps.setClientSecret("wrong");
+            badProps.setFailureCooldownSeconds(60);
+
+            AtomicInteger tokenHttpCalls = new AtomicInteger(0);
+            @SuppressWarnings("unchecked")
+            java.net.http.HttpResponse<String> unauthorizedResp = org.mockito.Mockito.mock(java.net.http.HttpResponse.class);
+            org.mockito.Mockito.when(unauthorizedResp.statusCode()).thenReturn(401);
+            org.mockito.Mockito.when(unauthorizedResp.body()).thenReturn("{\"succeed\":false}");
+            @SuppressWarnings("unchecked")
+            java.net.http.HttpResponse<String> okResp = org.mockito.Mockito.mock(java.net.http.HttpResponse.class);
+            long longExpiry = Instant.now().plusSeconds(1800).toEpochMilli();
+            long refreshExp = Instant.now().plusSeconds(43200).toEpochMilli();
+            org.mockito.Mockito.when(okResp.statusCode()).thenReturn(200);
+            org.mockito.Mockito.when(okResp.body()).thenReturn("""
+                    {"succeed":true,"statusCode":1000,"payload":{"accessToken":"tok-ok","refreshToken":"ref-ok","accessExpiresAtEpochMs":%d,"refreshExpiresAtEpochMs":%d}}
+                    """.formatted(longExpiry, refreshExp));
+
+            AtomicReference<java.net.http.HttpResponse<String>> currentResp = new AtomicReference<>(unauthorizedResp);
+            org.mockito.Mockito.when(mockHttp.send(
+                            org.mockito.ArgumentMatchers.any(),
+                            org.mockito.ArgumentMatchers.<java.net.http.HttpResponse.BodyHandler<String>>any()))
+                    .thenAnswer(inv -> {
+                        tokenHttpCalls.incrementAndGet();
+                        return currentResp.get();
+                    });
+
+            AgentTokenService authService = new AgentTokenService(
+                    badProps, "http://localhost:6600", mockHttp, JsonMapper.builder().build());
+
+            assertThat(authService.getValidAccessToken()).isNull();
+            assertThat(authService.getValidAccessToken()).isNull();
+            assertThat(authService.getValidAccessToken()).isNull();
+            assertThat(tokenHttpCalls.get()).isEqualTo(1);
+            assertThat(authService.getAuthStatus()).isEqualTo(AppNotifier.AuthStatus.AUTH_REJECTED);
+            javax.swing.SwingUtilities.invokeAndWait(() -> {});
+            assertThat(notifications).hasSize(1);
+
+            AgentErrorDecoder decoder = new AgentErrorDecoder(authService);
+            Request req = Request.create(
+                    Request.HttpMethod.GET, "/api/v1/qms/heartbeat/1", Map.of(), null, StandardCharsets.UTF_8, null);
+            Response res401 = Response.builder()
+                    .status(401).reason("Unauthorized").request(req).headers(Collections.emptyMap()).build();
+            assertThat(decoder.decode("QMSClient#updateHeartbeat", res401))
+                    .isNotInstanceOf(RetryableException.class);
+
+            // 3. Recovery resets cooldown and flips status to AUTHENTICATED
+            badProps.setFailureCooldownSeconds(0);
+            AgentTokenService recoverService = new AgentTokenService(
+                    badProps, "http://localhost:6600", mockHttp, JsonMapper.builder().build());
+            assertThat(recoverService.getValidAccessToken()).isNull();
+            assertThat(recoverService.getAuthStatus()).isEqualTo(AppNotifier.AuthStatus.AUTH_REJECTED);
+            currentResp.set(okResp);
+            assertThat(recoverService.getValidAccessToken()).isEqualTo("tok-ok");
+            assertThat(recoverService.getAuthStatus()).isEqualTo(AppNotifier.AuthStatus.AUTHENTICATED);
+            assertThat(recoverService.isInAuthFailureCooldown()).isFalse();
+        } finally {
+            AppNotifier.register(null);
+            AppNotifier.registerAuthStatusListener(null);
+        }
     }
 }

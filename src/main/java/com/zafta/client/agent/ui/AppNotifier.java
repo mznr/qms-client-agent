@@ -6,7 +6,9 @@ import java.util.function.Consumer;
 
 public final class AppNotifier {
 
-    private static Consumer<Notification> handler;
+    private static volatile Consumer<Notification> handler;
+    private static volatile Consumer<AuthStatus> authStatusListener;
+    private static volatile AuthStatus currentAuthStatus = AuthStatus.UNINITIALIZED;
 
     private AppNotifier() {}
 
@@ -14,10 +16,34 @@ public final class AppNotifier {
         handler = h;
     }
 
+    public static void registerAuthStatusListener(Consumer<AuthStatus> listener) {
+        authStatusListener = listener;
+        AuthStatus snapshot = currentAuthStatus;
+        if (listener != null && snapshot != AuthStatus.UNINITIALIZED) {
+            SwingUtilities.invokeLater(() -> listener.accept(snapshot));
+        }
+    }
+
+    public static void updateAuthStatus(AuthStatus status) {
+        if (status == null) {
+            return;
+        }
+        currentAuthStatus = status;
+        Consumer<AuthStatus> listener = authStatusListener;
+        if (listener != null) {
+            SwingUtilities.invokeLater(() -> listener.accept(status));
+        }
+    }
+
+    public static AuthStatus getCurrentAuthStatus() {
+        return currentAuthStatus;
+    }
+
     public static void notify(String title, String message, TrayIcon.MessageType type) {
-        if (handler != null) {
+        Consumer<Notification> currentHandler = handler;
+        if (currentHandler != null) {
             SwingUtilities.invokeLater(() ->
-                    handler.accept(new Notification(title, message, type))
+                    currentHandler.accept(new Notification(title, message, type))
             );
         }
     }
@@ -26,6 +52,14 @@ public final class AppNotifier {
             handler.accept(new Notification(title, message, type));
         }
     }*/
+
+    public enum AuthStatus {
+        UNINITIALIZED,
+        MISSING_CREDENTIALS,
+        AUTH_REJECTED,
+        NETWORK_ERROR,
+        AUTHENTICATED
+    }
 
     public record Notification(String title, String message, TrayIcon.MessageType type) {}
 }

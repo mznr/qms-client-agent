@@ -27,6 +27,11 @@ public class MainFrame {
 
     private JCheckBox showLogCheck;
     private JScrollPane logScroll;
+    private JLabel authStatusLabel;
+
+    private ImageIcon noTokenIcon;
+    private ImageIcon tokenNotVerifiedIcon;
+    private ImageIcon tokenVerifiedIcon;
 
     private static final String CONFIG_PASSWORD = "AryaZ@";
 
@@ -142,6 +147,16 @@ public class MainFrame {
         });
 
 
+        noTokenIcon = loadIcon("no_token.png", 28, 28);
+        tokenNotVerifiedIcon = loadIcon("token_not_verified.png", 28, 28);
+        tokenVerifiedIcon = loadIcon("token_verified.png", 28, 28);
+
+        authStatusLabel = new JLabel("وضعیت احراز هویت باجه", noTokenIcon, SwingConstants.RIGHT);
+        authStatusLabel.setToolTipText("وضعیت اتصال و اعتبارنامه کلاینت باجه");
+
+        JPanel statusPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 10, 4));
+        statusPanel.add(authStatusLabel);
+
         //frame.add(new JScrollPane(logArea), BorderLayout.CENTER);
         frame.add(createLogPanel(), BorderLayout.CENTER);
 
@@ -153,7 +168,13 @@ public class MainFrame {
         bottomPanel.add(configBtn);
         bottomPanel.add(helpBtn);
         bottomPanel.add(exitBtn);
-        frame.add(bottomPanel, BorderLayout.SOUTH);
+
+        JPanel footerPanel = new JPanel();
+        footerPanel.setLayout(new BoxLayout(footerPanel, BoxLayout.Y_AXIS));
+        footerPanel.add(statusPanel);
+        footerPanel.add(new JSeparator(SwingConstants.HORIZONTAL));
+        footerPanel.add(bottomPanel);
+        frame.add(footerPanel, BorderLayout.SOUTH);
         //frame.add(exit, BorderLayout.SOUTH);
 
         frame.setSize(750, 300);
@@ -204,12 +225,50 @@ public class MainFrame {
                         notification.type()
                 )
         );
+        AppNotifier.registerAuthStatusListener(this::updateAuthStatusUI);
 
         trayManager.showMessage(
                 "سامانه نوبت دهی شرکت زفتا",
                 "نرم افزار باجه در حال اجراست",
                 TrayIcon.MessageType.INFO
         );
+    }
+
+    private void updateAuthStatusUI(AppNotifier.AuthStatus status) {
+        if (authStatusLabel == null || status == null) {
+            return;
+        }
+        switch (status) {
+            case MISSING_CREDENTIALS -> {
+                authStatusLabel.setIcon(noTokenIcon);
+                authStatusLabel.setText("اعتبارنامه باجه تنظیم نشده");
+                authStatusLabel.setToolTipText("مقادیر qms.auth.client-id و qms.auth.client-secret تنظیم نشده‌اند");
+            }
+            case AUTH_REJECTED -> {
+                authStatusLabel.setIcon(tokenNotVerifiedIcon);
+                authStatusLabel.setText("خطای احراز هویت باجه");
+                authStatusLabel.setToolTipText("احراز هویت باجه توسط سرور رد شد (کد 401/403)");
+            }
+            case NETWORK_ERROR -> {
+                authStatusLabel.setIcon(tokenNotVerifiedIcon);
+                authStatusLabel.setText("خطای ارتباط با سرور احراز هویت");
+                authStatusLabel.setToolTipText("امکان ارتباط با سرور برای دریافت توکن باجه وجود ندارد");
+            }
+            case AUTHENTICATED -> {
+                authStatusLabel.setIcon(tokenVerifiedIcon);
+                authStatusLabel.setText("احراز هویت باجه برقرار");
+                authStatusLabel.setToolTipText("توکن احراز هویت باجه معتبر است");
+            }
+            case UNINITIALIZED -> {
+                authStatusLabel.setIcon(noTokenIcon);
+                authStatusLabel.setText("وضعیت احراز هویت باجه");
+                authStatusLabel.setToolTipText("در حال بررسی وضعیت احراز هویت باجه");
+            }
+        }
+        authStatusLabel.repaint();
+        if (trayManager != null) {
+            trayManager.updateAuthStatus(status);
+        }
     }
 
     private void restoreWindowSize() {

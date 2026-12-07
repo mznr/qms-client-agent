@@ -32,15 +32,18 @@ public class AgentErrorDecoder implements ErrorDecoder {
         Request request = response.request();
 
         if (status == 401) {
-            LOGGER.warn("QMS server returned 401 for {} — invalidating cached agent token for refresh retry", methodKey);
-            agentTokenService.invalidateTokens();
-            return new RetryableException(
-                    status,
-                    "Agent authentication required for " + methodKey,
-                    request.httpMethod(),
-                    100L,
-                    request
-            );
+            if (agentTokenService.invalidateIfTokenPresent()) {
+                LOGGER.warn("QMS server returned 401 for {} — invalidating cached agent token for refresh retry", methodKey);
+                return new RetryableException(
+                        status,
+                        "Agent authentication required for " + methodKey,
+                        request.httpMethod(),
+                        100L,
+                        request
+                );
+            }
+            LOGGER.warn("QMS server returned 401 for {} with no active agent token (status={})",
+                    methodKey, agentTokenService.getAuthStatus());
         }
 
         if (status == 403) {

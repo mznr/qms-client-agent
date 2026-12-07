@@ -40,6 +40,9 @@ public class AgentTokenService {
     private volatile String refreshToken;
     private volatile Instant accessExpiresAt = Instant.EPOCH;
     private volatile Instant refreshExpiresAt = Instant.EPOCH;
+    private volatile AppNotifier.AuthStatus authStatus = AppNotifier.AuthStatus.UNINITIALIZED;
+    private volatile Instant authCooldownUntil = Instant.EPOCH;
+    private AppNotifier.AuthStatus lastNotifiedFailureStatus = null;
 
     @Autowired
     public AgentTokenService(
@@ -70,12 +73,20 @@ public class AgentTokenService {
         if (accessToken != null && !accessToken.isBlank() && now.isBefore(accessExpiresAt.minusSeconds(skew))) {
             return accessToken;
         }
+        if (isFailureCooldownActive(now)) {
+            LOGGER.debug("Skipping agent authentication attempt during {} cooldown", authStatus);
+            return null;
+        }
 
         tokenLock.lock();
         try {
             now = Instant.now();
             if (accessToken != null && !accessToken.isBlank() && now.isBefore(accessExpiresAt.minusSeconds(skew))) {
                 return accessToken;
+            }
+            if (isFailureCooldownActive(now)) {
+                LOGGER.debug("Skipping agent authentication attempt during {} cooldown", authStatus);
+                return null;
             }
             if (refreshToken != null && !refreshToken.isBlank() && now.isBefore(refreshExpiresAt.minusSeconds(10))) {
                 if (tryRefreshToken()) {
@@ -88,13 +99,31 @@ public class AgentTokenService {
         }
     }
 
+    public AppNotifier.AuthStatus getAuthStatus() {
+        return authStatus;
+    }
+
+    public boolean isInAuthFailureCooldown() {
+        return isFailureCooldownActive(Instant.now());
+    }
+
     public void invalidateTokens() {
+        invalidateIfTokenPresent();
+    }
+
+    public boolean invalidateIfTokenPresent() {
         tokenLock.lock();
         try {
+            boolean hadToken = (accessToken != null && !accessToken.isBlank())
+                    || (refreshToken != null && !refreshToken.isBlank());
             this.accessToken = null;
             this.refreshToken = null;
             this.accessExpiresAt = Instant.EPOCH;
             this.refreshExpiresAt = Instant.EPOCH;
+            if (hadToken) {
+                this.authCooldownUntil = Instant.EPOCH;
+            }
+            return hadToken;
         } finally {
             tokenLock.unlock();
         }
@@ -109,11 +138,10 @@ public class AgentTokenService {
         String clientId = authProperties.getClientId();
         String clientSecret = authProperties.getClientSecret();
         if (clientId == null || clientId.isBlank() || clientSecret == null || clientSecret.isBlank()) {
-            LOGGER.warn("Counter agent clientId/clientSecret are not configured under qms.auth.*");
-            AppNotifier.notify(
-                    "خطای احراز هویت",
-                    "اعتبارنامه کلاینت باجه (client-id / client-secret) تنظیم نشده است.",
-                    TrayIcon.MessageType.ERROR
+            recordFailureState(
+                    AppNotifier.AuthStatus.MISSING_CREDENTIALS,
+                    "Counter agent clientId/clientSecret are not configured under qms.auth.*",
+                    "اعتبارنامه کلاینت باجه (client-id / client-secret) تنظیم نشده است."
             );
             return null;
         }
@@ -125,18 +153,64 @@ public class AgentTokenService {
             ));
             HttpResponse<String> response = sendAuthPost("/api/v1/auth/agent/token", payloadJson);
             if (response.statusCode() >= 200 && response.statusCode() < 300) {
-                return applyTokenResponse(response.body());
+                String token = applyTokenResponse(response.body());
+                if (token == null) {
+                    recordFailureState(
+                            AppNotifier.AuthStatus.AUTH_REJECTED,
+                            "Agent authentication response lacked a valid access token",
+                            "احراز هویت باجه با خطا مواجه شد."
+                    );
+                }
+                return token;
             }
-            LOGGER.error("Agent authentication rejected by server with HTTP {}", response.statusCode());
-            AppNotifier.notify(
-                    "خطای احراز هویت",
-                    "احراز هویت باجه با خطا مواجه شد (کد " + response.statusCode() + ").",
-                    TrayIcon.MessageType.ERROR
+            recordFailureState(
+                    AppNotifier.AuthStatus.AUTH_REJECTED,
+                    "Agent authentication rejected by server with HTTP " + response.statusCode(),
+                    "احراز هویت باجه با خطا مواجه شد (کد " + response.statusCode() + ")."
             );
             return null;
         } catch (Exception ex) {
-            LOGGER.error("Failed to authenticate counter agent against {}: {}", serverBaseUrl, ex.getMessage());
+            recordFailureState(
+                    AppNotifier.AuthStatus.NETWORK_ERROR,
+                    "Failed to authenticate counter agent against " + serverBaseUrl + ": " + ex.getMessage(),
+                    "امکان برقراری ارتباط با سرور برای احراز هویت باجه وجود ندارد."
+            );
             return null;
+        }
+    }
+
+    private boolean isFailureCooldownActive(Instant now) {
+        return authStatus != AppNotifier.AuthStatus.AUTHENTICATED
+                && authStatus != AppNotifier.AuthStatus.UNINITIALIZED
+                && now.isBefore(authCooldownUntil);
+    }
+
+    private void recordFailureState(
+            AppNotifier.AuthStatus status,
+            String logMessage,
+            String trayMessage) {
+        long cooldownSeconds = Math.max(authProperties.getFailureCooldownSeconds(), 0L);
+        this.authCooldownUntil = cooldownSeconds > 0
+                ? Instant.now().plusSeconds(cooldownSeconds)
+                : Instant.EPOCH;
+        setAuthStatus(status);
+        if (lastNotifiedFailureStatus != status) {
+            lastNotifiedFailureStatus = status;
+            if (status == AppNotifier.AuthStatus.MISSING_CREDENTIALS) {
+                LOGGER.warn("{} (next retry in {}s)", logMessage, cooldownSeconds);
+            } else {
+                LOGGER.error("{} (next retry in {}s)", logMessage, cooldownSeconds);
+            }
+            AppNotifier.notify("خطای احراز هویت", trayMessage, TrayIcon.MessageType.ERROR);
+        } else {
+            LOGGER.warn("{} (cooldown {}s active; tray notification suppressed)", logMessage, cooldownSeconds);
+        }
+    }
+
+    private void setAuthStatus(AppNotifier.AuthStatus newStatus) {
+        if (this.authStatus != newStatus) {
+            this.authStatus = newStatus;
+            AppNotifier.updateAuthStatus(newStatus);
         }
     }
 
@@ -196,6 +270,9 @@ public class AgentTokenService {
         this.refreshExpiresAt = refreshExpMs > 0
                 ? Instant.ofEpochMilli(refreshExpMs)
                 : Instant.now().plusSeconds(43200);
+        this.authCooldownUntil = Instant.EPOCH;
+        this.lastNotifiedFailureStatus = null;
+        setAuthStatus(AppNotifier.AuthStatus.AUTHENTICATED);
         return this.accessToken;
     }
 

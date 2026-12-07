@@ -72,6 +72,20 @@ public class TrayManager {
         }
     }
 
+    public void updateAuthStatus(AppNotifier.AuthStatus status) {
+        if (trayIcon == null || status == null) {
+            return;
+        }
+        String suffix = switch (status) {
+            case MISSING_CREDENTIALS -> "اعتبارنامه تنظیم نشده";
+            case AUTH_REJECTED -> "خطای احراز هویت باجه";
+            case NETWORK_ERROR -> "خطای ارتباط با سرور";
+            case AUTHENTICATED -> "احراز هویت برقرار";
+            case UNINITIALIZED -> "در حال راه‌اندازی";
+        };
+        trayIcon.setToolTip("سامانه فراخوان باجه شرکت زفتا — " + suffix);
+    }
+
     private void restoreFrame() {
         SwingUtilities.invokeLater(() -> {
             frame.setVisible(true);

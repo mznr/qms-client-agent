@@ -11,4 +11,5 @@ public class QmsAuthProperties {
     private String clientId = "";
     private String clientSecret = "";
     private long refreshSkewSeconds = 60;
+    private long failureCooldownSeconds = 60;
 }

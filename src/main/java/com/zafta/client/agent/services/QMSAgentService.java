@@ -14,6 +14,7 @@ import com.zafta.client.agent.models.counter.Counter;
 import com.zafta.client.agent.models.counter.DisplayType;
 import com.zafta.client.agent.schedules.TimeoutSchedule;
 import com.zafta.client.agent.ui.AppNotifier;
+import feign.FeignException;
 import feign.RetryableException;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
@@ -40,6 +41,7 @@ public class QMSAgentService implements NativeKeyListener, StatusCodes {
     }
     private final QMSClient qmsClient;
     private final ObjectMapper objectMapper;
+    private final AgentTokenService agentTokenService;
 
     @Value("${zafta.counter.id}")
     private int counterId;
@@ -104,8 +106,47 @@ public class QMSAgentService implements NativeKeyListener, StatusCodes {
 
     private void sendHeartbeat() {
         try {
+            String token = agentTokenService.getValidAccessToken();
+            if (token == null || token.isBlank()) {
+                LOGGER.debug("Skipping heartbeat for counter {} while agent is unauthenticated (status={})",
+                        counterId, agentTokenService.getAuthStatus());
+                return;
+            }
             qmsClient.updateHeartbeat(counterId);
-        }catch (Exception ignored){
+        } catch (Exception ex) {
+            LOGGER.debug("Heartbeat failed for counter {}: {}", counterId, ex.getMessage());
+        }
+    }
+
+    private boolean ensureAuthenticatedForShortcut() {
+        String token = agentTokenService.getValidAccessToken();
+        if (token != null && !token.isBlank()) {
+            return true;
+        }
+        AppNotifier.AuthStatus status = agentTokenService.getAuthStatus();
+        LOGGER.warn("Counter {} shortcut skipped because agent authentication is not ready (status={})",
+                counterId, status);
+        if (status == AppNotifier.AuthStatus.MISSING_CREDENTIALS) {
+            showNotification("اعتبارنامه کلاینت باجه تنظیم نشده است.", TrayIcon.MessageType.ERROR);
+        } else if (status == AppNotifier.AuthStatus.AUTH_REJECTED) {
+            showNotification("احراز هویت باجه برقرار نیست. لطفاً اعتبارنامه باجه را بررسی کنید.",
+                    TrayIcon.MessageType.ERROR);
+        } else {
+            showNotification("امکان ارتباط با سرور سامانه وجود ندارد.", TrayIcon.MessageType.ERROR);
+        }
+        return false;
+    }
+
+    private void handleShortcutException(Exception ex) {
+        if (ex instanceof FeignException fe && fe.status() == 401) {
+            LOGGER.warn("Counter {} request rejected with 401 (status={})",
+                    counterId, agentTokenService.getAuthStatus());
+            return;
+        }
+        if (ex instanceof RetryableException) {
+            showNotification("امکان ارتباط با سرور سامانه وجود ندارد.", TrayIcon.MessageType.ERROR);
+        } else {
+            LOGGER.error("Counter {} request failed: {}", counterId, ex.getMessage());
         }
     }
 
@@ -140,61 +181,73 @@ public class QMSAgentService implements NativeKeyListener, StatusCodes {
 
         //ToDo: do it in a better way
         if (MASK_CONTROL & MASK_ARROW_RIGHT) {
+            if (!ensureAuthenticatedForShortcut()) {
+                return;
+            }
             try{
                 ResponseMessage responseMessage = qmsClient.invokeNextFromQueue(counterId);
                 processResponse(responseMessage);
             }catch (Exception ex){
-                if(ex instanceof RetryableException){
-                    showNotification( "امکان ارتباط با سرور سامانه وجود ندارد.",TrayIcon.MessageType.ERROR);
-                }else {
-                    LOGGER.info(ex.getMessage());
-                }
+                handleShortcutException(ex);
             }
 
         }else if (MASK_CONTROL & MASK_ARROW_LEFT) {
-            ResponseMessage responseMessage = qmsClient.getWaitingInQueueByCounterId(counterId);
-            if (!responseMessage.isSucceed()){
-                //ToDO: error code and error description can be customized by overriding them before returning (may be useful for hiding details from caller)
-                LOGGER.error(responseMessage.getContent());
-                //ToDO: show proper notifications based on error codes
+            if (!ensureAuthenticatedForShortcut()) {
                 return;
             }
-
-            
-
-            int waitingInQueue =
-                    objectMapper.convertValue(
-                            responseMessage.getPayload(),
-                            Integer.class);
-
-            showNotification( "تعداد افراد منتظر در صف: "+ waitingInQueue,TrayIcon.MessageType.INFO);
-        }else if (MASK_CONTROL & MASK_ARROW_UP) {
-            ResponseMessage responseMessage = qmsClient.recallFromQueue(counterId);
-            processResponse(responseMessage);
-        }else if (MASK_CONTROL & MASK_ARROW_DOWN) {
-            ResponseMessage responseMessage = qmsClient.toggleWaitingModeForCounter(counterId);
-            if (!responseMessage.isSucceed()){
-                //ToDO: error code and error description can be customized by overriding them before returning (may be useful for hiding details from caller)
-                LOGGER.error(responseMessage.getContent());
-                //ToDO: show proper notifications based on error codes
-                if(responseMessage.getStatusCode() == STATUS_CODE_ERROR_WAITING_MODE_NOT_ALLOWED){
-                    showNotification( "به دلیل وجود صف، فعال کردن حالت انتظار ممکن نیست.",TrayIcon.MessageType.WARNING);
-                }else if(responseMessage.getStatusCode() == STATUS_CODE_ERROR_NO_QUEUE_IS_ASSIGNED_TO_COUNTER){
-                    showNotification("صفی به این باجه تخصیص داده نشده است.",TrayIcon.MessageType.ERROR);
+            try {
+                ResponseMessage responseMessage = qmsClient.getWaitingInQueueByCounterId(counterId);
+                if (!responseMessage.isSucceed()){
+                    LOGGER.error(responseMessage.getContent());
+                    return;
                 }
+
+                int waitingInQueue =
+                        objectMapper.convertValue(
+                                responseMessage.getPayload(),
+                                Integer.class);
+
+                showNotification( "تعداد افراد منتظر در صف: "+ waitingInQueue,TrayIcon.MessageType.INFO);
+            } catch (Exception ex) {
+                handleShortcutException(ex);
+            }
+        }else if (MASK_CONTROL & MASK_ARROW_UP) {
+            if (!ensureAuthenticatedForShortcut()) {
                 return;
             }
+            try {
+                ResponseMessage responseMessage = qmsClient.recallFromQueue(counterId);
+                processResponse(responseMessage);
+            } catch (Exception ex) {
+                handleShortcutException(ex);
+            }
+        }else if (MASK_CONTROL & MASK_ARROW_DOWN) {
+            if (!ensureAuthenticatedForShortcut()) {
+                return;
+            }
+            try {
+                ResponseMessage responseMessage = qmsClient.toggleWaitingModeForCounter(counterId);
+                if (!responseMessage.isSucceed()){
+                    LOGGER.error(responseMessage.getContent());
+                    if(responseMessage.getStatusCode() == STATUS_CODE_ERROR_WAITING_MODE_NOT_ALLOWED){
+                        showNotification( "به دلیل وجود صف، فعال کردن حالت انتظار ممکن نیست.",TrayIcon.MessageType.WARNING);
+                    }else if(responseMessage.getStatusCode() == STATUS_CODE_ERROR_NO_QUEUE_IS_ASSIGNED_TO_COUNTER){
+                        showNotification("صفی به این باجه تخصیص داده نشده است.",TrayIcon.MessageType.ERROR);
+                    }
+                    return;
+                }
 
-            
-
-            boolean waitingState =
-                    objectMapper.convertValue(
-                            responseMessage.getPayload(),
-                            Boolean.class);
-            if(waitingState){
-                showNotification( "حالت انتظار برای این باجه فعال شد",TrayIcon.MessageType.INFO);
-            }else {
-                showNotification( "حالت انتظار برای این باجه لغو شد",TrayIcon.MessageType.WARNING);
+                boolean waitingState =
+                        objectMapper.convertValue(
+                                responseMessage.getPayload(),
+                                Boolean.class);
+                if(waitingState){
+                    showNotification( "حالت انتظار برای این باجه فعال شد",TrayIcon.MessageType.INFO);
+                }else {
+                    showNotification( "حالت انتظار برای این باجه لغو شد",TrayIcon.MessageType.WARNING);
+                }
+            } catch (Exception ex) {
+                handleShortcutException(ex);
             }
         }else if(MASK_ALT & MASK_ARROW_RIGHT){
             getQMSServerInfo();
@@ -209,28 +262,34 @@ public class QMSAgentService implements NativeKeyListener, StatusCodes {
     }
 
     public void getQMSServerInfo(){
-        ResponseMessage responseMessage = qmsClient.getApplicationInfo();
-
-        String notificationMessage;
-        if (!responseMessage.isSucceed()){
-            LOGGER.info(responseMessage.getContent());
-                notificationMessage = "اطلاعاتی از سرور دریافت نشد.";
-                showNotification(notificationMessage,TrayIcon.MessageType.WARNING);
+        if (!ensureAuthenticatedForShortcut()) {
             return;
         }
-        
+        try {
+            ResponseMessage responseMessage = qmsClient.getApplicationInfo();
 
-        ApplicationInfo applicationInfo =
-                objectMapper.convertValue(
-                        responseMessage.getPayload(),
-                        ApplicationInfo.class);
+            String notificationMessage;
+            if (!responseMessage.isSucceed()){
+                LOGGER.info(responseMessage.getContent());
+                notificationMessage = "اطلاعاتی از سرور دریافت نشد.";
+                showNotification(notificationMessage,TrayIcon.MessageType.WARNING);
+                return;
+            }
 
-        notificationMessage = "سامانه نوبت دهی نسخه " + applicationInfo.getVersion() + "\n" +
-                "نرم افزار فراخوان باجه نسخه " + appVersion + "\n"
-                + applicationInfo.getDescription();
-        LOGGER.info("QMS Server Info: {}", applicationInfo);
+            ApplicationInfo applicationInfo =
+                    objectMapper.convertValue(
+                            responseMessage.getPayload(),
+                            ApplicationInfo.class);
 
-        showNotification(notificationMessage,TrayIcon.MessageType.INFO);
+            notificationMessage = "سامانه نوبت دهی نسخه " + applicationInfo.getVersion() + "\n" +
+                    "نرم افزار فراخوان باجه نسخه " + appVersion + "\n"
+                    + applicationInfo.getDescription();
+            LOGGER.info("QMS Server Info: {}", applicationInfo);
+
+            showNotification(notificationMessage,TrayIcon.MessageType.INFO);
+        } catch (Exception ex) {
+            handleShortcutException(ex);
+        }
     }
 
     public void processResponse(ResponseMessage responseMessage){
@@ -250,7 +309,7 @@ public class QMSAgentService implements NativeKeyListener, StatusCodes {
                 notificationMessage = notificationMessage + "باجه با شناسه "+ counterId +" در سمت سامانه تعریف نشده است.";
                 showNotification(notificationMessage,TrayIcon.MessageType.ERROR);
             }else {
-               notificationMessage = notificationMessage + "بروز خطای ناشناحته";
+               notificationMessage = notificationMessage + "بروز خطای ناشناخته";
                showNotification(notificationMessage,TrayIcon.MessageType.ERROR);
            }
             return;
@@ -338,23 +397,29 @@ public class QMSAgentService implements NativeKeyListener, StatusCodes {
                 startGettingNumber = false;
                 //ToDo: Handle Response as 301
 
-                Counter counter = hidLedCounterDisplayService.getCounterInfo();
-                if(counter != null){
-                    ResponseMessage responseMessage = qmsClient.invokeFromQueue(new InvocationRequest_new(
-                            counterId,
-                            counter.getDisplayId(),
-                            Integer.parseInt(numberStr)));
-                    if (!responseMessage.isSucceed()){
-                        LOGGER.info(responseMessage.getContent());
-                        if(responseMessage.getStatusCode() == STATUS_CODE_ERROR_OUT_OF_RANGE_INVOKED_NUMBER){
-                            showNotification("شماره فراخوانی شده خارج از رنج مجاز است.",TrayIcon.MessageType.WARNING);
-                        }else if(responseMessage.getStatusCode() == STATUS_CODE_ERROR_INVOKING_NUMBER_NOT_ALLOWED){
-                            showNotification("فراخوانی خارج از نوبت مجاز نیست.",TrayIcon.MessageType.WARNING);
+                try {
+                    if (ensureAuthenticatedForShortcut()) {
+                        Counter counter = hidLedCounterDisplayService.getCounterInfo();
+                        if(counter != null){
+                            ResponseMessage responseMessage = qmsClient.invokeFromQueue(new InvocationRequest_new(
+                                    counterId,
+                                    counter.getDisplayId(),
+                                    Integer.parseInt(numberStr)));
+                            if (!responseMessage.isSucceed()){
+                                LOGGER.info(responseMessage.getContent());
+                                if(responseMessage.getStatusCode() == STATUS_CODE_ERROR_OUT_OF_RANGE_INVOKED_NUMBER){
+                                    showNotification("شماره فراخوانی شده خارج از رنج مجاز است.",TrayIcon.MessageType.WARNING);
+                                }else if(responseMessage.getStatusCode() == STATUS_CODE_ERROR_INVOKING_NUMBER_NOT_ALLOWED){
+                                    showNotification("فراخوانی خارج از نوبت مجاز نیست.",TrayIcon.MessageType.WARNING);
+                                }
+                            }else {
+                                LOGGER.info("Number {} invoked.", numberStr);
+                                showNotification(  "شماره "+ numberStr + " فراخوانی شد.",TrayIcon.MessageType.INFO);
+                            }
                         }
-                    }else {
-                        LOGGER.info("Number {} invoked.", numberStr);
-                        showNotification(  "شماره "+ numberStr + " فراخوانی شد.",TrayIcon.MessageType.INFO);
                     }
+                } catch (Exception ex) {
+                    handleShortcutException(ex);
                 }
 
                 numberStr = "";
