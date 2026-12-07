@@ -254,6 +254,9 @@
                     <include>erase.png</include>
                     <include>settings.png</include>
                     <include>help.png</include>
+                    <include>no_token.png</include>
+                    <include>token_not_verified.png</include>
+                    <include>token_verified.png</include>
                 </includes>
             </resource>
         </resources>
