@@ -1,6 +1,7 @@
 package com.zafta.client.agent.models.counter;
 
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -12,6 +13,7 @@ import java.util.List;
 @Data
 @AllArgsConstructor
 @NoArgsConstructor
+@JsonIgnoreProperties(ignoreUnknown = true)
 public class Counter implements Serializable {
 
 
@@ -26,11 +28,7 @@ public class Counter implements Serializable {
 //    private List<OnlineQueueEntity> onlineQueues = new ArrayList<>();
     private DisplayType displayType;
     private CounterType counterType;
-    private int lastInvokedNumber = -1;
-    private int lastInvokedQueueId = -1;
-    private String lastInvokedTurnId;
-    private boolean waitingForNumber;
-    private CounterConnectionState connectionState;
+    private String[] serviceTitles;
 
     /*private int id;
     private int queueId = -1;
