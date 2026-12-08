@@ -36,4 +36,6 @@ public interface StatusCodes {
 
     int STATUS_CODE_ERROR_REDIS_NOT_AVAIABLE = 1023;
 
+    int STATUS_CODE_ERROR_TOO_MANY_REQUESTS = 1086;
+
 }

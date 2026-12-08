@@ -55,6 +55,15 @@ public class AgentErrorDecoder implements ErrorDecoder {
             );
         }
 
+        if (status == 429) {
+            LOGGER.warn("QMS server rate-limited request (429 Too Many Requests) for {}", methodKey);
+            AppNotifier.notify(
+                    "محدودیت درخواست",
+                    "تعداد درخواست‌های ارسالی باجه بیش از حد مجاز است. لطفاً چند لحظه صبر کنید.",
+                    TrayIcon.MessageType.WARNING
+            );
+        }
+
         return defaultDecoder.decode(methodKey, response);
     }
 }
