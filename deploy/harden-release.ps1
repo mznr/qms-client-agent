@@ -160,8 +160,12 @@ function Resolve-CaAssetsDir {
         $candidates.Add($p1)
         $candidates.Add($p2)
     }
-    foreach ($rel in @("..\qms-front\deploy\ca", "..\..\qms-front\deploy\ca", "..\..\..\qms-front\deploy\ca", "..\..\..\..\my-projects\react\zafta\qms-front\deploy\ca")) {
-        $candidates.Add((Join-Path $ProjectDir $rel))
+    $probe = $ProjectDir
+    for ($depth = 0; $depth -lt 8 -and -not [string]::IsNullOrWhiteSpace($probe); $depth++) {
+        foreach ($sub in @("qms-front\deploy\ca", "my-projects\react\zafta\qms-front\deploy\ca")) {
+            $candidates.Add((Join-Path $probe $sub))
+        }
+        $probe = Split-Path -Parent $probe
     }
     foreach ($c in $candidates) {
         if (-not [string]::IsNullOrWhiteSpace($c) -and (Test-Path (Join-Path $c "root.crt"))) {

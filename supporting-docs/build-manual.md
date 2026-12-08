@@ -32,54 +32,38 @@ flowchart TD
 
 ---
 
-## 3. Exact Build Steps (New Version)
+## 3. Exact Build Steps (`.\deploy\release.ps1`)
 
-Open PowerShell in `client-agent\client-agent\`:
+Open PowerShell in `client-agent\client-agent\`. All build, obfuscation, signing, trust-bundle staging, and post-build signature/checksum checks are automated inside **`.\deploy\release.ps1`**:
 
-### Step 1 — Bump Version (When Releasing a New Version)
-```powershell
-# Example: bump from 1.3.4 to 1.3.5 without backup POM files
-mvn versions:set -DnewVersion=1.3.5 -DgenerateBackupPoms=false
-```
-
-### Step 2 — Run Automated Build + Test + Obfuscation + Code Signing
-Choose the option matching your build environment:
-
-- **Option A — Standard Online Build (Auto-selects `Zafta QMS Code Signing` in `Cert:\CurrentUser\My`):**
+- **Option A — Standard Online Release (Current Version, Zero Arguments):**
   ```powershell
-  powershell -NoProfile -ExecutionPolicy Bypass -File .\deploy\build-signed-release.ps1 `
-      -CaDir "G:\my-projects\react\zafta\qms-front\deploy\ca"
+  powershell -NoProfile -ExecutionPolicy Bypass -File .\deploy\release.ps1
   ```
-- **Option B — Using PFX File Directly (CI / Portable Host):**
+- **Option B — Bump New Version + Build + Sign (+ Optional Git Commit & Tag):**
+  ```powershell
+  # Auto-increment patch/minor/major (or set explicit -Version 1.3.5):
+  .\deploy\release.ps1 -Bump patch
+  .\deploy\release.ps1 -Version 1.3.5
+
+  # Bump, build, sign, verify, commit pom.xml, create git tag v1.3.5, and push:
+  .\deploy\release.ps1 -Bump patch -CommitTag -Push
+  ```
+- **Option C — Explicit PFX File (CI / Portable Build Host):**
   ```powershell
   $env:ZAFTA_SIGN_PFX_PASSWORD = "<PFX_PASSWORD>"
-  powershell -NoProfile -ExecutionPolicy Bypass -File .\deploy\build-signed-release.ps1 `
-      -PfxPath "G:\my-projects\react\zafta\qms-front\deploy\ca\private\codesign.pfx" `
-      -CaDir "G:\my-projects\react\zafta\qms-front\deploy\ca"
+  .\deploy\release.ps1 -PfxPath "G:\my-projects\react\zafta\qms-front\deploy\ca\private\codesign.pfx"
   ```
-- **Option C — Offline / Air-Gapped Build Host (Omit Timestamp Server):**
+- **Option D — Offline / Air-Gapped Build Host (Omit Timestamp Server):**
   ```powershell
-  powershell -NoProfile -ExecutionPolicy Bypass -File .\deploy\build-signed-release.ps1 `
-      -CaDir "G:\my-projects\react\zafta\qms-front\deploy\ca" -NoTimestamp
-  ```
-- **Option D — Direct Maven Command (If Tests Already Passed):**
-  ```powershell
-  mvn clean package -Phardened -DskipTests `
-      -Dcodesign.thumbprint="<CERT_SHA1_THUMBPRINT>" `
-      -Dcodesign.caDir="G:\my-projects\react\zafta\qms-front\deploy\ca"
+  .\deploy\release.ps1 -NoTimestamp
   ```
 - **Unsigned Local Smoke Build ONLY (Not for Production):**
   ```powershell
-  mvn clean package -Phardened -DskipTests -Dcodesign.skip=true
+  .\deploy\release.ps1 -SkipSigning
   ```
 
-### Step 3 — Quick Output Verification
-```powershell
-Get-Content .\target\dist\SHA256SUMS
-Get-AuthenticodeSignature .\target\dist\client-agent-*.exe, .\target\dist\trust\trust-shared-ca.ps1 |
-    Format-List Path, Status, SignerCertificate
-```
-Confirm all signatures report `Valid`.
+`release.ps1` automatically verifies preflight tools, tests, `SHA256SUMS`, `signtool verify /pa`, and `jarsigner -verify` before printing `release complete`.
 
 ---
 

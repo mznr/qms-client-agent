@@ -41,15 +41,18 @@ if (-not $SkipSigning -and [string]::IsNullOrWhiteSpace($resolvedPfx) -and [stri
         throw "Multiple matching 'Zafta QMS Code Signing' certificates found in Windows Cert Store. Pass -SigningCertThumbprint explicitly."
     }
     else {
-        foreach ($rel in @("..\qms-front\deploy\ca", "..\..\qms-front\deploy\ca", "..\..\..\qms-front\deploy\ca", "..\..\..\..\my-projects\react\zafta\qms-front\deploy\ca")) {
-            $candidatePfx = Join-Path $ProjectDir (Join-Path $rel "private\codesign.pfx")
-            if (Test-Path $candidatePfx) {
-                $resolvedPfx = (Resolve-Path $candidatePfx).Path
-                if (-not $resolvedCaDir) {
-                    $resolvedCaDir = (Resolve-Path (Join-Path $ProjectDir $rel)).Path
+        $probe = $ProjectDir
+        for ($depth = 0; $depth -lt 8 -and -not [string]::IsNullOrWhiteSpace($probe) -and [string]::IsNullOrWhiteSpace($resolvedPfx); $depth++) {
+            foreach ($sub in @("qms-front\deploy\ca", "my-projects\react\zafta\qms-front\deploy\ca")) {
+                $candCa = Join-Path $probe $sub
+                $candidatePfx = Join-Path $candCa "private\codesign.pfx"
+                if (Test-Path $candidatePfx) {
+                    $resolvedPfx = (Resolve-Path $candidatePfx).Path
+                    if (-not $resolvedCaDir) { $resolvedCaDir = (Resolve-Path $candCa).Path }
+                    break
                 }
-                break
             }
+            $probe = Split-Path -Parent $probe
         }
         if ([string]::IsNullOrWhiteSpace($resolvedPfx)) {
             throw "No code-signing credential found. Pass -SigningCertThumbprint, -PfxPath, set ZAFTA_SIGN_PFX / ZAFTA_SIGN_THUMBPRINT, or pass -SkipSigning."
@@ -68,12 +71,17 @@ if ([string]::IsNullOrWhiteSpace($resolvedCaDir) -and -not [string]::IsNullOrWhi
     if (Test-Path (Join-Path $parentCa "root.crt")) { $resolvedCaDir = $parentCa }
 }
 if ([string]::IsNullOrWhiteSpace($resolvedCaDir)) {
-    foreach ($rel in @("..\qms-front\deploy\ca", "..\..\qms-front\deploy\ca", "..\..\..\qms-front\deploy\ca", "..\..\..\..\my-projects\react\zafta\qms-front\deploy\ca")) {
-        $cand = Join-Path $ProjectDir $rel
-        if (Test-Path (Join-Path $cand "root.crt")) {
-            $resolvedCaDir = (Resolve-Path $cand).Path
-            break
+    $probe = $ProjectDir
+    for ($depth = 0; $depth -lt 8 -and -not [string]::IsNullOrWhiteSpace($probe); $depth++) {
+        foreach ($sub in @("qms-front\deploy\ca", "my-projects\react\zafta\qms-front\deploy\ca")) {
+            $cand = Join-Path $probe $sub
+            if (Test-Path (Join-Path $cand "root.crt")) {
+                $resolvedCaDir = (Resolve-Path $cand).Path
+                break
+            }
         }
+        if ($resolvedCaDir) { break }
+        $probe = Split-Path -Parent $probe
     }
 }
 
