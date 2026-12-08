@@ -1,0 +1,82 @@
+# client-agent Production Deployment Manual
+
+Concise production rollout guide for installing **`client-agent`** (`Zafta QMS Agent`) on teller counter workstations.
+
+> **Ecosystem Rollout Order:** 1. `QueueManagement` -> 2. `qms-front` -> **3. `client-agent`**
+
+---
+
+## 1. Deployment Flowchart
+
+```mermaid
+flowchart TD
+    A["1. Provision Agent Client Secret & Bind Counter in QMS Web UI"] --> B["2. Install Trust Bundle on Counter PC (trust-shared-ca.ps1 or AD GPO)"]
+    B --> C["3. Verify Installer Hash & Authenticode Signature (SHA256SUMS)"]
+    C --> D["4. Run Signed Installer: client-agent-X.Y.Z.exe"]
+    D --> E["5. Configure app/config/application.yml (QMS URL, Client ID/Secret, Hardware)"]
+    E --> F["6. Lock Program Files Permissions & Launch client-agent.exe"]
+    F --> G["7. Confirm Green Verified Token Status & Hardware COM/HID Connectivity"]
+```
+
+---
+
+## 2. Step-by-Step Counter Workstation Deployment
+
+### Step 1 — Provision Machine Credentials in QMS Web Admin
+1. Log in as **Admin** on `https://<QMS_SERVER_IP>/`.
+2. Open **Admin -> Agent Clients** (`/admin/agent-clients`), provision a machine credential, and copy **`client-id`** and **`client-secret`** (secret is shown once).
+3. Open **Admin -> Counters** (`/admin/counters`) and bind that agent client to the target counter (setting `ipRestricted` fixed IP or DHCP dynamic IP as required).
+
+### Step 2 — Trust the Custom Certificate Chain on the Counter PC (Run BEFORE Installer)
+Copy `target\dist\trust\` (`Zafta-QMS-Root-CA.crt`, `Zafta-QMS-Intermediate-CA.crt`, `Zafta-QMS-CodeSigning.cer`, `trust-shared-ca.ps1`) to the teller workstation and run **as Administrator**:
+```powershell
+.\trust-shared-ca.ps1
+```
+This configures:
+- `Zafta-QMS-Root-CA.crt` -> `Cert:\LocalMachine\Root` (validates signed binaries + HTTPS)
+- `Zafta-QMS-Intermediate-CA.crt` -> `Cert:\LocalMachine\CA` (validates `qms-front` browser HTTPS)
+- `Zafta-QMS-CodeSigning.cer` -> `Cert:\LocalMachine\TrustedPublisher` (silences UAC / SmartScreen & enables `AllSigned` PS scripts)
+
+*(For domain-joined branches, deploy all three certificates once via AD Group Policy instead of running the script manually on every counter PC.)*
+
+### Step 3 — Verify Package Integrity & Signature
+```powershell
+Get-FileHash .\client-agent-*.exe -Algorithm SHA256
+Get-Content .\SHA256SUMS
+Get-AuthenticodeSignature .\client-agent-*.exe | Format-List Status, SignerCertificate, TimeStamperCertificate
+```
+Confirm `Status` is `Valid` and SHA-256 matches `SHA256SUMS`.
+
+### Step 4 — Install `client-agent-<version>.exe`
+Run `client-agent-<version>.exe` (for example installing to `C:\Program Files\client-agent\`).
+
+### Step 5 — Configure Counter Settings (`app\config\application.yml`)
+Edit externalized `C:\Program Files\client-agent\app\config\application.yml`:
+```yaml
+server:
+  port: 6601
+zafta:
+  counter:
+    id: "<COUNTER_ID>"
+qms:
+  server:
+    url: "http://<QMS_SERVER_IP>:6600"
+  auth:
+    client-id: "<PROVISIONED_CLIENT_ID>"
+    client-secret: "<PROVISIONED_CLIENT_SECRET>"
+```
+Configure display/serial/COM port parameters as needed for the counter hardware.
+
+### Step 6 — Workstation Permissions & Launch
+- Ensure standard teller Windows accounts have **Read & Execute** (not Modify/Write) under `C:\Program Files\client-agent\` so hardened binaries and `.cfg` flags cannot be modified.
+- Launch `client-agent.exe` (and add shortcut to Windows Startup if counters auto-start the tray agent).
+
+### Step 7 — Smoke Verify
+1. Check the system tray icon / status window shows **Verified (`token_verified.png`)**.
+2. Confirm a test call/recall updates the assigned counter and central display cleanly (remember: `1013` indicates an unassigned queue on the counter, whereas `401` indicates mismatched `client-id`/`client-secret`).
+
+---
+
+## Further Reference
+- Full security, WDAC/AV allowlist, and ReTrace notes: [`hardened-build-and-release-manual.md`](./hardened-build-and-release-manual.md)
+- Detailed RBAC/Agent provisioning reference: `QueueManagement/supporting-docs/rbac-jwt-ssp-security-operations-guide.md`
