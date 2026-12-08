@@ -7,6 +7,7 @@
 -renamesourcefileattribute ProGuard
 
 -dontwarn **
+-dontnote module-info,jdk.internal.**
 -ignorewarnings
 
 -keepattributes Exceptions,InnerClasses,Signature,EnclosingMethod,MethodParameters,*Annotation*,RuntimeVisibleAnnotations,RuntimeVisibleParameterAnnotations,RuntimeVisibleTypeAnnotations

@@ -78,16 +78,14 @@ function Set-PomVersion {
     if ($NewVersion -notmatch '^\d+\.\d+\.\d+(-[A-Za-z0-9.-]+)?$') {
         throw "Invalid SemVer '$NewVersion'. Expected MAJOR.MINOR.PATCH (e.g. 1.3.5)."
     }
-    $doc = New-Object System.Xml.XmlDocument
-    $doc.PreserveWhitespace = $true
-    $doc.Load($Path)
-    $ns = New-Object System.Xml.XmlNamespaceManager($doc.NameTable)
-    $ns.AddNamespace("m", "http://maven.apache.org/POM/4.0.0")
-    $node = $doc.SelectSingleNode("/m:project/m:version", $ns)
-    $node.InnerText = $NewVersion
-    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-    $writer = New-Object System.IO.StreamWriter($Path, $false, $utf8NoBom)
-    try { $doc.Save($writer) } finally { $writer.Dispose() }
+    $raw = [System.IO.File]::ReadAllText($Path, [System.Text.Encoding]::UTF8)
+    $pattern = "(<artifactId>$([regex]::Escape($AppName))</artifactId>\s*<version>)([^<]+)(</version>)"
+    $regex = [System.Text.RegularExpressions.Regex]::new($pattern)
+    if (-not $regex.IsMatch($raw)) {
+        throw "Could not surgically locate <artifactId>$AppName</artifactId><version> in $Path"
+    }
+    $updated = $regex.Replace($raw, "`${1}$NewVersion`${3}", 1)
+    [System.IO.File]::WriteAllText($Path, $updated, (New-Object System.Text.UTF8Encoding($false)))
 }
 
 function Resolve-NextSemVer {
@@ -106,6 +104,20 @@ function Resolve-NextSemVer {
     return "$maj.$min.$pat"
 }
 
+$LogDir = Join-Path $ProjectDir "target\release-logs"
+$LogFileName = "release-" + (Get-Date -Format "yyyyMMdd-HHmmss") + ".log"
+$ReleaseLogPath = Join-Path $LogDir $LogFileName
+$TempTranscriptPath = Join-Path ([System.IO.Path]::GetTempPath()) ("zafta-$AppName-$LogFileName")
+$transcriptStarted = $false
+try {
+    Start-Transcript -Path $TempTranscriptPath -Force | Out-Null
+    $transcriptStarted = $true
+}
+catch {
+    Write-Verbose "Transcript not started: $_"
+}
+
+try {
 Write-Host "============================================================"
 Write-Host " $AppName Automated Release Pipeline"
 Write-Host "============================================================"
@@ -232,3 +244,14 @@ if ($CommitTag) {
 
 Write-Host ""
 Write-Host "$AppName v$targetVersion release complete -> $distDir"
+Write-Host "Build log: $ReleaseLogPath"
+}
+finally {
+    if ($transcriptStarted) {
+        try { Stop-Transcript | Out-Null } catch { }
+        if (Test-Path $TempTranscriptPath) {
+            New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
+            Move-Item -Path $TempTranscriptPath -Destination $ReleaseLogPath -Force -ErrorAction SilentlyContinue
+        }
+    }
+}

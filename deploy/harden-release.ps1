@@ -254,9 +254,23 @@ function Invoke-SignJarFile {
         }
         $signArgs += @($JarPath, $alias)
 
-        & $jarsigner @signArgs
-        if ($LASTEXITCODE -ne 0) {
-            throw "jarsigner failed for '$JarPath' with exit code $LASTEXITCODE"
+        $invokeNative = {
+            param([string]$Exe, [string[]]$ToolArgs)
+            $prevEap = $ErrorActionPreference
+            $ErrorActionPreference = "Continue"
+            try {
+                $out = & $Exe @ToolArgs 2>&1
+                return @{ ExitCode = $LASTEXITCODE; Output = @($out | ForEach-Object { $_.ToString() }) }
+            }
+            finally {
+                $ErrorActionPreference = $prevEap
+            }
+        }
+
+        $signRes = & $invokeNative $jarsigner $signArgs
+        if ($signRes.ExitCode -ne 0) {
+            $signRes.Output | ForEach-Object { Write-Host $_ }
+            throw "jarsigner failed for '$JarPath' with exit code $($signRes.ExitCode)"
         }
 
         $rootCertFile = if (-not [string]::IsNullOrWhiteSpace($CaAssetsDir)) { Join-Path $CaAssetsDir "root.crt" } else { "" }
@@ -265,26 +279,30 @@ function Invoke-SignJarFile {
             $tempTrust = Join-Path ([System.IO.Path]::GetTempPath()) ("zafta-trust-" + [Guid]::NewGuid().ToString("N") + ".p12")
             $env:ZAFTA_TMP_TRUST_PASS = "zaftaPublicTrust123!"
             [System.IO.File]::WriteAllBytes($tempLeafCer, $Cred.Certificate.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Cert))
-            & $keytool -importcert -noprompt -alias "zafta-root" -file $rootCertFile -keystore $tempTrust -storetype PKCS12 -storepass:env ZAFTA_TMP_TRUST_PASS | Out-Null
-            if ($LASTEXITCODE -ne 0) {
+            $kt1 = & $invokeNative $keytool @("-importcert", "-noprompt", "-alias", "zafta-root", "-file", $rootCertFile, "-keystore", $tempTrust, "-storetype", "PKCS12", "-storepass:env", "ZAFTA_TMP_TRUST_PASS")
+            if ($kt1.ExitCode -ne 0) {
+                $kt1.Output | ForEach-Object { Write-Host $_ }
                 throw "Failed to build temporary truststore from '$rootCertFile'."
             }
-            & $keytool -importcert -noprompt -alias "zafta-codesign" -file $tempLeafCer -keystore $tempTrust -storetype PKCS12 -storepass:env ZAFTA_TMP_TRUST_PASS | Out-Null
-            if ($LASTEXITCODE -ne 0) {
+            $kt2 = & $invokeNative $keytool @("-importcert", "-noprompt", "-alias", "zafta-codesign", "-file", $tempLeafCer, "-keystore", $tempTrust, "-storetype", "PKCS12", "-storepass:env", "ZAFTA_TMP_TRUST_PASS")
+            if ($kt2.ExitCode -ne 0) {
+                $kt2.Output | ForEach-Object { Write-Host $_ }
                 throw "Failed to import public leaf cert into temporary truststore."
             }
-            & $jarsigner -verify -strict -keystore $tempTrust -storetype PKCS12 -storepass:env ZAFTA_TMP_TRUST_PASS $JarPath
-            if ($LASTEXITCODE -ne 0) {
-                throw "jarsigner strict verification against Zafta Root CA failed for '$JarPath' (exit $LASTEXITCODE)."
+            $verRes = & $invokeNative $jarsigner @("-verify", "-strict", "-keystore", $tempTrust, "-storetype", "PKCS12", "-storepass:env", "ZAFTA_TMP_TRUST_PASS", $JarPath)
+            if ($verRes.ExitCode -ne 0) {
+                $verRes.Output | ForEach-Object { Write-Host $_ }
+                throw "jarsigner strict verification against Zafta Root CA failed for '$JarPath' (exit $($verRes.ExitCode))."
             }
         }
         else {
-            & $jarsigner -verify $JarPath
-            if ($LASTEXITCODE -ne 0) {
-                throw "jarsigner verification failed for '$JarPath' (exit $LASTEXITCODE)."
+            $verRes = & $invokeNative $jarsigner @("-verify", $JarPath)
+            if ($verRes.ExitCode -ne 0) {
+                $verRes.Output | ForEach-Object { Write-Host $_ }
+                throw "jarsigner verification failed for '$JarPath' (exit $($verRes.ExitCode))."
             }
         }
-        Write-Host "[harden-release] Signed & verified JAR: $(Split-Path -Leaf $JarPath)"
+        Write-Host "[harden-release] Signed & strict-verified JAR: $(Split-Path -Leaf $JarPath)"
     }
     finally {
         Remove-Item Env:ZAFTA_TMP_JARSIGN_PASS -ErrorAction SilentlyContinue

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration>
+    <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>%d{HH:mm:ss.SSS} %-5level %logger{36} -- %msg%n</pattern>
+        </encoder>
+    </appender>
+
+    <!-- Silence loggers whose intentional negative security tests exercise ERROR/WARN paths -->
+    <logger name="com.zafta.client.agent.system.RuntimeIntegrityGuard" level="OFF"/>
+    <logger name="com.zafta.client.agent.config.AgentErrorDecoder" level="OFF"/>
+    <logger name="com.zafta.client.agent.services.AgentTokenService" level="OFF"/>
+
+    <root level="WARN">
+        <appender-ref ref="CONSOLE"/>
+    </root>
+</configuration>
