@@ -18,6 +18,8 @@ public class TrayManager {
 
     private TrayIcon trayIcon;
     private final JFrame frame;
+    private AppNotifier.AuthStatus lastAuthStatus = AppNotifier.AuthStatus.UNINITIALIZED;
+    private AppNotifier.ConnectionStatus lastConnectionStatus = AppNotifier.ConnectionStatus.UNINITIALIZED;
 
     public TrayManager(JFrame frame) {
         this.frame = frame;
@@ -73,17 +75,39 @@ public class TrayManager {
     }
 
     public void updateAuthStatus(AppNotifier.AuthStatus status) {
-        if (trayIcon == null || status == null) {
+        if (status == null) {
             return;
         }
-        String suffix = switch (status) {
+        this.lastAuthStatus = status;
+        refreshToolTip();
+    }
+
+    public void updateConnectionStatus(AppNotifier.ConnectionStatus status) {
+        if (status == null) {
+            return;
+        }
+        this.lastConnectionStatus = status;
+        refreshToolTip();
+    }
+
+    private void refreshToolTip() {
+        if (trayIcon == null) {
+            return;
+        }
+        String connText = switch (lastConnectionStatus) {
+            case CONNECTED -> "متصل به سرور";
+            case DISCONNECTED -> "قطع ارتباط با سرور";
+            case UNINITIALIZED -> "در حال بررسی اتصال";
+        };
+        String authText = switch (lastAuthStatus) {
             case MISSING_CREDENTIALS -> "اعتبارنامه تنظیم نشده";
             case AUTH_REJECTED -> "خطای احراز هویت باجه";
             case NETWORK_ERROR -> "خطای ارتباط با سرور";
+            case UNVERIFIED -> "عدم امکان بررسی توکن";
             case AUTHENTICATED -> "احراز هویت برقرار";
             case UNINITIALIZED -> "در حال راه‌اندازی";
         };
-        trayIcon.setToolTip("سامانه فراخوان باجه شرکت زفتا — " + suffix);
+        trayIcon.setToolTip("سامانه فراخوان باجه شرکت زفتا — " + connText + " | " + authText);
     }
 
     private void restoreFrame() {

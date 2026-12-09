@@ -22,6 +22,9 @@ public interface QMSClient {
     @GetMapping("/qms/application/info")
     ResponseMessage getApplicationInfo();
 
+    @GetMapping("/qms/application/health")
+    ResponseMessage checkHealth();
+
     @GetMapping("/configs/led-blinking/blinkingConfig")
     ResponseMessage getBlinkingConfiguration();
 

@@ -27,8 +27,11 @@ public class MainFrame {
 
     private JCheckBox showLogCheck;
     private JScrollPane logScroll;
+    private JLabel connectionStatusLabel;
     private JLabel authStatusLabel;
 
+    private ImageIcon connectedIcon;
+    private ImageIcon disconnectedIcon;
     private ImageIcon noTokenIcon;
     private ImageIcon tokenNotVerifiedIcon;
     private ImageIcon tokenVerifiedIcon;
@@ -147,15 +150,24 @@ public class MainFrame {
         });
 
 
+        connectedIcon = loadIcon("connected.png", 28, 28);
+        disconnectedIcon = loadIcon("disconnected.png", 28, 28);
         noTokenIcon = loadIcon("no_token.png", 28, 28);
         tokenNotVerifiedIcon = loadIcon("token_not_verified.png", 28, 28);
         tokenVerifiedIcon = loadIcon("token_verified.png", 28, 28);
 
+        connectionStatusLabel = new JLabel("در حال بررسی اتصال سرور", disconnectedIcon, SwingConstants.RIGHT);
+        connectionStatusLabel.setToolTipText("وضعیت اتصال به سرور سامانه نوبت‌دهی");
+
         authStatusLabel = new JLabel("وضعیت احراز هویت باجه", noTokenIcon, SwingConstants.RIGHT);
         authStatusLabel.setToolTipText("وضعیت اتصال و اعتبارنامه کلاینت باجه");
 
-        JPanel statusPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 10, 4));
+        JPanel statusPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 12, 4));
         statusPanel.add(authStatusLabel);
+        JSeparator statusSeparator = new JSeparator(SwingConstants.VERTICAL);
+        statusSeparator.setPreferredSize(new Dimension(2, 22));
+        statusPanel.add(statusSeparator);
+        statusPanel.add(connectionStatusLabel);
 
         //frame.add(new JScrollPane(logArea), BorderLayout.CENTER);
         frame.add(createLogPanel(), BorderLayout.CENTER);
@@ -226,6 +238,7 @@ public class MainFrame {
                 )
         );
         AppNotifier.registerAuthStatusListener(this::updateAuthStatusUI);
+        AppNotifier.registerConnectionStatusListener(this::updateConnectionStatusUI);
 
         trayManager.showMessage(
                 "سامانه نوبت دهی شرکت زفتا",
@@ -254,6 +267,11 @@ public class MainFrame {
                 authStatusLabel.setText("خطای ارتباط با سرور احراز هویت");
                 authStatusLabel.setToolTipText("امکان ارتباط با سرور برای دریافت توکن باجه وجود ندارد");
             }
+            case UNVERIFIED -> {
+                authStatusLabel.setIcon(tokenNotVerifiedIcon);
+                authStatusLabel.setText("عدم امکان بررسی اعتبار توکن (قطع ارتباط)");
+                authStatusLabel.setToolTipText("به دلیل قطع ارتباط با سرور، امکان بررسی اعتبار توکن وجود ندارد");
+            }
             case AUTHENTICATED -> {
                 authStatusLabel.setIcon(tokenVerifiedIcon);
                 authStatusLabel.setText("احراز هویت باجه برقرار");
@@ -268,6 +286,33 @@ public class MainFrame {
         authStatusLabel.repaint();
         if (trayManager != null) {
             trayManager.updateAuthStatus(status);
+        }
+    }
+
+    private void updateConnectionStatusUI(AppNotifier.ConnectionStatus status) {
+        if (connectionStatusLabel == null || status == null) {
+            return;
+        }
+        switch (status) {
+            case CONNECTED -> {
+                connectionStatusLabel.setIcon(connectedIcon);
+                connectionStatusLabel.setText("متصل به سرور");
+                connectionStatusLabel.setToolTipText("ارتباط با سرور سامانه نوبت‌دهی برقرار است");
+            }
+            case DISCONNECTED -> {
+                connectionStatusLabel.setIcon(disconnectedIcon);
+                connectionStatusLabel.setText("قطع ارتباط با سرور");
+                connectionStatusLabel.setToolTipText("ارتباط با سرور سامانه نوبت‌دهی قطع شده است");
+            }
+            case UNINITIALIZED -> {
+                connectionStatusLabel.setIcon(disconnectedIcon);
+                connectionStatusLabel.setText("در حال بررسی اتصال سرور");
+                connectionStatusLabel.setToolTipText("وضعیت اتصال به سرور سامانه نوبت‌دهی");
+            }
+        }
+        connectionStatusLabel.repaint();
+        if (trayManager != null) {
+            trayManager.updateConnectionStatus(status);
         }
     }
 

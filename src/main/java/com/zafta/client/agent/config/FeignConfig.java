@@ -16,7 +16,7 @@ public class FeignConfig {
         return requestTemplate -> {
             requestTemplate.header("X-Client-Type", "COUNTER_APP");
             String url = requestTemplate.url();
-            if (url != null && url.contains("/auth/agent/")) {
+            if (url != null && (url.contains("/auth/agent/") || url.contains("/qms/application/health"))) {
                 return;
             }
             String accessToken = agentTokenService.getValidAccessToken();

@@ -82,6 +82,9 @@ public class QMSAgentService implements NativeKeyListener, StatusCodes {
     private String numberStr = "";
 
     private TimeoutSchedule timeoutSchedule;
+    private volatile AppNotifier.ConnectionStatus connectionStatus = AppNotifier.ConnectionStatus.UNINITIALIZED;
+    private volatile boolean hasConnectedOnce = false;
+    private final Object connectionLock = new Object();
 
     @EventListener(ApplicationReadyEvent.class)
     public void performSomeInitializingStuff() throws NativeHookException {
@@ -104,17 +107,93 @@ public class QMSAgentService implements NativeKeyListener, StatusCodes {
         executorService.scheduleAtFixedRate(this::sendHeartbeat, 0, 5, TimeUnit.SECONDS);
     }
 
-    private void sendHeartbeat() {
+    void sendHeartbeat() {
+        String token = agentTokenService.getValidAccessToken();
+        if (token == null || token.isBlank()) {
+            probeServerHealthWhenUnauthenticated();
+            return;
+        }
+        sendAuthenticatedHeartbeat();
+    }
+
+    private void sendAuthenticatedHeartbeat() {
         try {
-            String token = agentTokenService.getValidAccessToken();
-            if (token == null || token.isBlank()) {
-                LOGGER.debug("Skipping heartbeat for counter {} while agent is unauthenticated (status={})",
-                        counterId, agentTokenService.getAuthStatus());
+            qmsClient.updateHeartbeat(counterId);
+            markServerConnected();
+        } catch (FeignException ex) {
+            if (ex.status() > 0 && ex.status() < 500) {
+                recordConnectionState(AppNotifier.ConnectionStatus.CONNECTED);
+                LOGGER.debug("Heartbeat reached server but returned HTTP {} for counter {}", ex.status(), counterId);
+            } else {
+                handleServerDisconnected(ex.getMessage());
+            }
+        } catch (Exception ex) {
+            handleServerDisconnected(ex.getMessage());
+        }
+    }
+
+    private void probeServerHealthWhenUnauthenticated() {
+        try {
+            ResponseMessage health = qmsClient.checkHealth();
+            if (health != null && health.isSucceed()) {
+                recordConnectionState(AppNotifier.ConnectionStatus.CONNECTED);
+                if (agentTokenService.getAuthStatus() == AppNotifier.AuthStatus.NETWORK_ERROR) {
+                    agentTokenService.clearNetworkErrorCooldown();
+                    String recoveredToken = agentTokenService.getValidAccessToken();
+                    if (recoveredToken != null && !recoveredToken.isBlank()) {
+                        sendAuthenticatedHeartbeat();
+                    }
+                }
                 return;
             }
-            qmsClient.updateHeartbeat(counterId);
+            handleServerDisconnected("Unexpected response from QMS health probe");
         } catch (Exception ex) {
-            LOGGER.debug("Heartbeat failed for counter {}: {}", counterId, ex.getMessage());
+            handleServerDisconnected(ex.getMessage());
+        }
+    }
+
+    private void markServerConnected() {
+        recordConnectionState(AppNotifier.ConnectionStatus.CONNECTED);
+        agentTokenService.markServerConnectedAndTokenActive();
+    }
+
+    private void handleServerDisconnected(String reason) {
+        LOGGER.debug("Server connectivity check failed for counter {}: {}", counterId, reason);
+        recordConnectionState(AppNotifier.ConnectionStatus.DISCONNECTED);
+        agentTokenService.markServerDisconnected();
+    }
+
+    private void recordConnectionState(AppNotifier.ConnectionStatus newStatus) {
+        boolean notifyDisconnect = false;
+        boolean notifyReconnect = false;
+        synchronized (connectionLock) {
+            AppNotifier.ConnectionStatus previous = this.connectionStatus;
+            if (previous == newStatus) {
+                return;
+            }
+            this.connectionStatus = newStatus;
+            if (newStatus == AppNotifier.ConnectionStatus.CONNECTED) {
+                if (hasConnectedOnce && previous == AppNotifier.ConnectionStatus.DISCONNECTED) {
+                    notifyReconnect = true;
+                }
+                hasConnectedOnce = true;
+            } else if (newStatus == AppNotifier.ConnectionStatus.DISCONNECTED && hasConnectedOnce) {
+                notifyDisconnect = true;
+            }
+        }
+        AppNotifier.updateConnectionStatus(newStatus);
+        if (notifyDisconnect) {
+            AppNotifier.notify(
+                    "قطع ارتباط با سرور",
+                    "ارتباط با سرور سامانه نوبت‌دهی قطع شد.",
+                    TrayIcon.MessageType.WARNING
+            );
+        } else if (notifyReconnect) {
+            AppNotifier.notify(
+                    "برقراری ارتباط با سرور",
+                    "ارتباط با سرور سامانه نوبت‌دهی برقرار شد.",
+                    TrayIcon.MessageType.INFO
+            );
         }
     }
 
@@ -138,12 +217,18 @@ public class QMSAgentService implements NativeKeyListener, StatusCodes {
     }
 
     private void handleShortcutException(Exception ex) {
-        if (ex instanceof FeignException fe && fe.status() == 401) {
-            LOGGER.warn("Counter {} request rejected with 401 (status={})",
-                    counterId, agentTokenService.getAuthStatus());
+        if (ex instanceof FeignException fe && fe.status() > 0 && fe.status() < 500) {
+            recordConnectionState(AppNotifier.ConnectionStatus.CONNECTED);
+            if (fe.status() == 401) {
+                LOGGER.warn("Counter {} request rejected with 401 (status={})",
+                        counterId, agentTokenService.getAuthStatus());
+                return;
+            }
+            LOGGER.error("Counter {} request failed: {}", counterId, ex.getMessage());
             return;
         }
-        if (ex instanceof RetryableException) {
+        if (ex instanceof RetryableException || ex instanceof FeignException) {
+            handleServerDisconnected(ex.getMessage());
             showNotification("امکان ارتباط با سرور سامانه وجود ندارد.", TrayIcon.MessageType.ERROR);
         } else {
             LOGGER.error("Counter {} request failed: {}", counterId, ex.getMessage());
@@ -186,6 +271,7 @@ public class QMSAgentService implements NativeKeyListener, StatusCodes {
             }
             try{
                 ResponseMessage responseMessage = qmsClient.invokeNextFromQueue(counterId);
+                markServerConnected();
                 processResponse(responseMessage);
             }catch (Exception ex){
                 handleShortcutException(ex);
@@ -197,6 +283,7 @@ public class QMSAgentService implements NativeKeyListener, StatusCodes {
             }
             try {
                 ResponseMessage responseMessage = qmsClient.getWaitingInQueueByCounterId(counterId);
+                markServerConnected();
                 if (!responseMessage.isSucceed()){
                     LOGGER.error(responseMessage.getContent());
                     return;
@@ -217,6 +304,7 @@ public class QMSAgentService implements NativeKeyListener, StatusCodes {
             }
             try {
                 ResponseMessage responseMessage = qmsClient.recallFromQueue(counterId);
+                markServerConnected();
                 processResponse(responseMessage);
             } catch (Exception ex) {
                 handleShortcutException(ex);
@@ -227,6 +315,7 @@ public class QMSAgentService implements NativeKeyListener, StatusCodes {
             }
             try {
                 ResponseMessage responseMessage = qmsClient.toggleWaitingModeForCounter(counterId);
+                markServerConnected();
                 if (!responseMessage.isSucceed()){
                     LOGGER.error(responseMessage.getContent());
                     if(responseMessage.getStatusCode() == STATUS_CODE_ERROR_WAITING_MODE_NOT_ALLOWED){
@@ -267,6 +356,7 @@ public class QMSAgentService implements NativeKeyListener, StatusCodes {
         }
         try {
             ResponseMessage responseMessage = qmsClient.getApplicationInfo();
+            markServerConnected();
 
             String notificationMessage;
             if (!responseMessage.isSucceed()){
@@ -405,6 +495,7 @@ public class QMSAgentService implements NativeKeyListener, StatusCodes {
                                     counterId,
                                     counter.getDisplayId(),
                                     Integer.parseInt(numberStr)));
+                            markServerConnected();
                             if (!responseMessage.isSucceed()){
                                 LOGGER.info(responseMessage.getContent());
                                 if(responseMessage.getStatusCode() == STATUS_CODE_ERROR_OUT_OF_RANGE_INVOKED_NUMBER){

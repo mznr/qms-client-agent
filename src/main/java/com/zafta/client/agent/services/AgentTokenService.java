@@ -107,6 +107,49 @@ public class AgentTokenService {
         return isFailureCooldownActive(Instant.now());
     }
 
+    public void markServerDisconnected() {
+        tokenLock.lock();
+        try {
+            if (accessToken != null && !accessToken.isBlank()
+                    && (authStatus == AppNotifier.AuthStatus.AUTHENTICATED
+                    || authStatus == AppNotifier.AuthStatus.UNVERIFIED)) {
+                setAuthStatus(AppNotifier.AuthStatus.UNVERIFIED);
+            }
+        } finally {
+            tokenLock.unlock();
+        }
+    }
+
+    public void markServerConnectedAndTokenActive() {
+        tokenLock.lock();
+        try {
+            Instant now = Instant.now();
+            long skew = Math.max(authProperties.getRefreshSkewSeconds(), 10);
+            boolean hasValidCachedToken = accessToken != null && !accessToken.isBlank()
+                    && now.isBefore(accessExpiresAt.minusSeconds(skew));
+            if (hasValidCachedToken && (authStatus == AppNotifier.AuthStatus.UNVERIFIED
+                    || authStatus == AppNotifier.AuthStatus.NETWORK_ERROR
+                    || authStatus == AppNotifier.AuthStatus.UNINITIALIZED)) {
+                this.authCooldownUntil = Instant.EPOCH;
+                this.lastNotifiedFailureStatus = null;
+                setAuthStatus(AppNotifier.AuthStatus.AUTHENTICATED);
+            }
+        } finally {
+            tokenLock.unlock();
+        }
+    }
+
+    public void clearNetworkErrorCooldown() {
+        tokenLock.lock();
+        try {
+            if (authStatus == AppNotifier.AuthStatus.NETWORK_ERROR) {
+                this.authCooldownUntil = Instant.EPOCH;
+            }
+        } finally {
+            tokenLock.unlock();
+        }
+    }
+
     public void invalidateTokens() {
         invalidateIfTokenPresent();
     }
@@ -181,6 +224,7 @@ public class AgentTokenService {
 
     private boolean isFailureCooldownActive(Instant now) {
         return authStatus != AppNotifier.AuthStatus.AUTHENTICATED
+                && authStatus != AppNotifier.AuthStatus.UNVERIFIED
                 && authStatus != AppNotifier.AuthStatus.UNINITIALIZED
                 && now.isBefore(authCooldownUntil);
     }

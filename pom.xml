@@ -269,6 +269,8 @@
                     <include>no_token.png</include>
                     <include>token_not_verified.png</include>
                     <include>token_verified.png</include>
+                    <include>connected.png</include>
+                    <include>disconnected.png</include>
                 </includes>
             </resource>
         </resources>
