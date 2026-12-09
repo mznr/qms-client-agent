@@ -12,4 +12,6 @@ public class QmsAuthProperties {
     private String clientSecret = "";
     private long refreshSkewSeconds = 60;
     private long failureCooldownSeconds = 60;
+    private long disconnectGraceSeconds = 10;
+    private int disconnectFailureThreshold = 2;
 }

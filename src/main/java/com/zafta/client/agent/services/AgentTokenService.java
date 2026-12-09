@@ -107,6 +107,14 @@ public class AgentTokenService {
         return isFailureCooldownActive(Instant.now());
     }
 
+    public long getDisconnectGraceSeconds() {
+        return Math.max(authProperties.getDisconnectGraceSeconds(), 0L);
+    }
+
+    public int getDisconnectFailureThreshold() {
+        return Math.max(authProperties.getDisconnectFailureThreshold(), 1);
+    }
+
     public void markServerDisconnected() {
         tokenLock.lock();
         try {
