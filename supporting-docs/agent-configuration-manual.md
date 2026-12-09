@@ -12,7 +12,7 @@ To prevent unauthorized viewing or tampering inside the installation folder, `cl
 | :--- | :--- | :--- |
 | **Counter ID, Server URL, Client ID, Client Secret** | `agent-credentials.dpapi` | Encrypted with Windows DPAPI + application entropy (bound to this Windows user/PC) |
 | **Settings Access Password** | `settings-auth.dpapi` | Salted `PBKDF2-HMAC-SHA256` hash (`120,000` rounds) encrypted with Windows DPAPI |
-| **Fallback Defaults & Hardware Options** | `config\application.yml` | **Read-only** bootstrap defaults (`port: 6601`, fallback URL `http://localhost:6600`, HID settings) |
+| **Fallback Hardware & Port Settings** | `config\application.yml` | **Read-only** bootstrap settings (`port: 6601`, HID display IDs, app info; `counter.id`, `server.url`, and `qms.auth.*` are removed from YAML) |
 
 For each `.dpapi` file, `client-agent` checks:
 1. **Current Windows User Vault** (written by the GUI without needing Admin rights):

@@ -4,7 +4,6 @@ import com.zafta.client.agent.ClientAgentApplication;
 import com.zafta.client.agent.MyGuiApp;
 import com.zafta.client.agent.config.AgentCredentialVaultService;
 import com.zafta.client.agent.config.AgentRuntimeSettingsService;
-import com.zafta.client.agent.config.FallbackYamlConfigReader;
 import com.zafta.client.agent.config.SettingsPasswordVaultService;
 import com.zafta.client.agent.services.AgentTokenService;
 import com.zafta.client.agent.services.ClientServiceRunner;
@@ -121,8 +120,6 @@ public class MainFrame {
         });
 
 
-        FallbackYamlConfigReader fallbackConfigReader = new FallbackYamlConfigReader();
-
         settingsPasswordBtn.addActionListener(e -> {
             configBtn.setEnabled(false);
             settingsPasswordBtn.setEnabled(false);
@@ -186,7 +183,6 @@ public class MainFrame {
 
             new ConfigDialog(
                     frame,
-                    fallbackConfigReader,
                     credentialVaultService,
                     updated -> {
                         boolean liveReloadApplied = false;
@@ -350,7 +346,7 @@ public class MainFrame {
             case MISSING_CREDENTIALS -> {
                 authStatusLabel.setIcon(noTokenIcon);
                 authStatusLabel.setText("اعتبارنامه باجه تنظیم نشده");
-                authStatusLabel.setToolTipText("مقادیر qms.auth.client-id و qms.auth.client-secret تنظیم نشده‌اند");
+                authStatusLabel.setToolTipText("اعتبارنامه کلاینت باجه در تنظیمات (DPAPI) تعریف نشده است");
             }
             case AUTH_REJECTED -> {
                 authStatusLabel.setIcon(tokenNotVerifiedIcon);

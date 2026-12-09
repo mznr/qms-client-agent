@@ -30,7 +30,6 @@
 -keep class com.zafta.client.agent.config.DpapiCredentialProtector { *; }
 -keep class com.zafta.client.agent.config.DpapiCredentialProtector$** { *; }
 -keep class com.zafta.client.agent.config.AgentRuntimeSettingsService { *; }
--keep class com.zafta.client.agent.config.FallbackYamlConfigReader { *; }
 -keep class com.zafta.client.agent.config.SettingsPasswordPolicy { *; }
 -keep class com.zafta.client.agent.config.SettingsPasswordVaultService { *; }
 -keep class com.zafta.client.agent.config.SettingsPasswordVaultService$** { *; }

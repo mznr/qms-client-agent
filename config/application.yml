@@ -2,15 +2,8 @@ server:
   port: 6601
 zafta:
   counter:
-    id: "1"
     currentDisplayId: "1"
     displayId: "1"
-qms:
-  server:
-    url: "http://localhost:6600"
-  auth:
-    client-id: "${QMS_AGENT_CLIENT_ID:}"
-    client-secret: "${QMS_AGENT_CLIENT_SECRET:}"
 info:
   app:
     name: "QMS Client Agent"

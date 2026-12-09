@@ -11,7 +11,7 @@ import java.util.Optional;
 /**
  * Single runtime source of truth for counter settings ({@code counterId}, {@code serverUrl})
  * and agent credentials ({@code clientId}, {@code clientSecret}), resolving DPAPI vault values
- * first and falling back to environment variables / read-only {@code config/application.yml}.
+ * first and falling back to environment variables / built-in defaults.
  */
 @Component
 public class AgentRuntimeSettingsService {
@@ -21,7 +21,6 @@ public class AgentRuntimeSettingsService {
     private static final String DEFAULT_SERVER_URL = "http://localhost:6600";
 
     private final AgentCredentialVaultService vaultService;
-    private final FallbackYamlConfigReader fallbackReader;
     private final QmsAuthProperties authProperties;
     private final Environment environment;
 
@@ -31,11 +30,9 @@ public class AgentRuntimeSettingsService {
     @Autowired
     public AgentRuntimeSettingsService(
             AgentCredentialVaultService vaultService,
-            FallbackYamlConfigReader fallbackReader,
             QmsAuthProperties authProperties,
             Environment environment) {
         this.vaultService = vaultService;
-        this.fallbackReader = fallbackReader;
         this.authProperties = authProperties;
         this.environment = environment;
         reloadFromSources();
@@ -51,19 +48,16 @@ public class AgentRuntimeSettingsService {
 
     public synchronized void reloadFromSources() {
         Optional<AgentCredentialVaultService.LoadedCredentials> vaultOpt = vaultService.loadCredentials();
-        ApplicationSettings yamlDefaults = fallbackReader != null ? fallbackReader.load() : null;
 
         String rawCounterId = firstNonBlank(
                 vaultOpt.map(AgentCredentialVaultService.LoadedCredentials::counterId).orElse(null),
-                getEnvProperty("zafta.counter.id"),
-                yamlDefaults != null ? yamlDefaults.getCounterId() : null
+                getEnvProperty("zafta.counter.id")
         );
         this.counterId = parsePositiveCounterId(rawCounterId, DEFAULT_COUNTER_ID);
 
         String rawServerUrl = firstNonBlank(
                 vaultOpt.map(AgentCredentialVaultService.LoadedCredentials::serverUrl).orElse(null),
                 getEnvProperty("qms.server.url"),
-                yamlDefaults != null ? yamlDefaults.getServerUrl() : null,
                 DEFAULT_SERVER_URL
         );
         this.serverUrl = normalizeUrl(rawServerUrl);

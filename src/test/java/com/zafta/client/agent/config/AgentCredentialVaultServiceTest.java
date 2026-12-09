@@ -60,7 +60,6 @@ class AgentCredentialVaultServiceTest {
         QmsAuthProperties authProperties = new QmsAuthProperties();
         AgentRuntimeSettingsService runtimeSettings = new AgentRuntimeSettingsService(
                 service,
-                new FallbackYamlConfigReader(),
                 authProperties,
                 env
         );

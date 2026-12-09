@@ -2,7 +2,6 @@ package com.zafta.client.agent.ui.dialogs;
 
 import com.zafta.client.agent.config.AgentCredentialVaultService;
 import com.zafta.client.agent.config.ApplicationSettings;
-import com.zafta.client.agent.config.FallbackYamlConfigReader;
 
 import javax.swing.*;
 import java.awt.*;
@@ -19,7 +18,6 @@ public class ConfigDialog extends JDialog {
     private final JPasswordField clientSecretField = new JPasswordField();
     private final JLabel secretStatusLabel = new JLabel();
 
-    private final FallbackYamlConfigReader configReader;
     private final AgentCredentialVaultService vaultService;
     private final Consumer<ApplicationSettings> onSave;
     private String initialCounterId = "";
@@ -29,20 +27,17 @@ public class ConfigDialog extends JDialog {
 
     public ConfigDialog(
             JFrame parent,
-            FallbackYamlConfigReader configReader,
             Consumer<ApplicationSettings> onSave
     ) {
-        this(parent, configReader, new AgentCredentialVaultService(), onSave);
+        this(parent, new AgentCredentialVaultService(), onSave);
     }
 
     public ConfigDialog(
             JFrame parent,
-            FallbackYamlConfigReader configReader,
             AgentCredentialVaultService vaultService,
             Consumer<ApplicationSettings> onSave
     ) {
         super(parent, "تنظیمات سامانه", true);
-        this.configReader = configReader;
         this.vaultService = vaultService;
         this.onSave = onSave;
 
@@ -121,13 +116,8 @@ public class ConfigDialog extends JDialog {
     }
 
     private void loadConfig() {
-        ApplicationSettings fallbackSettings = configReader != null ? configReader.load() : null;
-        String fallbackCounterId = fallbackSettings != null && fallbackSettings.getCounterId() != null
-                ? fallbackSettings.getCounterId().trim()
-                : "1";
-        String fallbackServerUrl = fallbackSettings != null && fallbackSettings.getServerUrl() != null
-                ? fallbackSettings.getServerUrl().trim()
-                : "http://localhost:6600";
+        String fallbackCounterId = "1";
+        String fallbackServerUrl = "http://localhost:6600";
 
         Optional<AgentCredentialVaultService.LoadedCredentials> vaultCreds = vaultService.loadCredentials();
         if (vaultCreds.isPresent()) {
@@ -143,11 +133,8 @@ public class ConfigDialog extends JDialog {
         } else {
             this.initialCounterId = fallbackCounterId;
             this.initialServerUrl = fallbackServerUrl;
-            this.initialClientId = fallbackSettings != null && fallbackSettings.getClientId() != null
-                    ? fallbackSettings.getClientId().trim()
-                    : "";
-            this.hasStoredSecret = fallbackSettings != null && fallbackSettings.getClientSecret() != null
-                    && !fallbackSettings.getClientSecret().isBlank();
+            this.initialClientId = "";
+            this.hasStoredSecret = false;
         }
 
         counterIdField.setText(this.initialCounterId);

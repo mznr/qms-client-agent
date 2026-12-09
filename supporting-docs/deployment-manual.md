@@ -51,19 +51,19 @@ Confirm `Status` is `Valid` and SHA-256 matches `SHA256SUMS`.
 Run `client-agent-<version>.exe` (for example installing to `C:\Program Files\client-agent\`).
 
 ### Step 5 — Configure Counter Settings, Credentials & Settings Password (Windows DPAPI)
-Keep `C:\Program Files\client-agent\app\config\application.yml` strictly **read-only** as minimal fallback defaults (never store secrets or per-branch production overrides manually in YAML):
+Keep `C:\Program Files\client-agent\app\config\application.yml` strictly **read-only** containing only non-secret host/hardware properties (`server.port`, `zafta.counter.displayId`, `zafta.counter.currentDisplayId`, `info.app.*`). `zafta.counter.id`, `qms.server.url`, and `qms.auth.*` have been removed from `application.yml` and are resolved from DPAPI vaults (or optional env vars, falling back to `counterId=1` / `http://localhost:6600`):
 ```yaml
 server:
   port: 6601
 zafta:
   counter:
-    id: "1"
-qms:
-  server:
-    url: "http://localhost:6600"
-  auth:
-    client-id: "${QMS_AGENT_CLIENT_ID:}"
-    client-secret: "${QMS_AGENT_CLIENT_SECRET:}"
+    currentDisplayId: "1"
+    displayId: "1"
+info:
+  app:
+    name: "QMS Client Agent"
+    version: "1.3.0"
+    description: "Zafta QMS Client"
 ```
 Configure display/serial/COM port parameters as needed for the counter hardware.
 
