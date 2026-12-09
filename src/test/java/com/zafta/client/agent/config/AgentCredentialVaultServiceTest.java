@@ -6,11 +6,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.core.env.MapPropertySource;
+import org.springframework.core.env.StandardEnvironment;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 
@@ -24,7 +27,7 @@ class AgentCredentialVaultServiceTest {
 
     @Test
     @EnabledOnOs(OS.WINDOWS)
-    void dpapiRoundTripWorksForCurrentUserAndLocalMachineAndNeverStoresPlaintext() throws Exception {
+    void dpapiRoundTripStoresAllFourSettingsAndOverridesEnvironmentBeforeBeanBinding() throws Exception {
         DpapiCredentialProtector protector = new DpapiCredentialProtector();
         Path userVault = tempDir.resolve("user").resolve("agent-credentials.dpapi");
         Path machineVault = tempDir.resolve("machine").resolve("agent-credentials.dpapi");
@@ -36,18 +39,36 @@ class AgentCredentialVaultServiceTest {
         );
 
         String secret = "SuperSecret-Rotate-2026!";
-        service.saveUserCredentials("agent_counter_1", secret);
+        service.saveUserSettings("7", "http://10.20.30.40:6600", "agent_counter_7", secret, null);
 
         String rawVault = Files.readString(userVault, StandardCharsets.UTF_8);
         assertThat(rawVault).contains("\"format\" : \"DPAPI\"");
         assertThat(rawVault).doesNotContain(secret);
-        assertThat(rawVault).doesNotContain("agent_counter_1");
+        assertThat(rawVault).doesNotContain("agent_counter_7");
+        assertThat(rawVault).doesNotContain("10.20.30.40");
 
         Optional<AgentCredentialVaultService.LoadedCredentials> loaded = service.loadCredentials();
         assertThat(loaded).isPresent();
-        assertThat(loaded.get().clientId()).isEqualTo("agent_counter_1");
+        assertThat(loaded.get().counterId()).isEqualTo("7");
+        assertThat(loaded.get().serverUrl()).isEqualTo("http://10.20.30.40:6600");
+        assertThat(loaded.get().clientId()).isEqualTo("agent_counter_7");
         assertThat(loaded.get().clientSecret()).isEqualTo(secret);
         assertThat(loaded.get().scope()).isEqualTo(DpapiCredentialProtector.Scope.CURRENT_USER);
+
+        // Verify DpapiVaultEnvironmentLoader overrides fallback YAML defaults at highest Environment precedence
+        StandardEnvironment env = new StandardEnvironment();
+        env.getPropertySources().addLast(new MapPropertySource("yamlFallback", Map.of(
+                "zafta.counter.id", "1",
+                "qms.server.url", "http://localhost:6600",
+                "qms.auth.client-id", "",
+                "qms.auth.client-secret", ""
+        )));
+        DpapiVaultEnvironmentLoader.applyVaultProperties(env, service);
+
+        assertThat(env.getProperty("zafta.counter.id")).isEqualTo("7");
+        assertThat(env.getProperty("qms.server.url")).isEqualTo("http://10.20.30.40:6600");
+        assertThat(env.getProperty("qms.auth.client-id")).isEqualTo("agent_counter_7");
+        assertThat(env.getProperty("qms.auth.client-secret")).isEqualTo(secret);
 
         // LocalMachine scope test
         Path lmVault = tempDir.resolve("lm").resolve("agent-credentials.dpapi");
@@ -57,6 +78,8 @@ class AgentCredentialVaultServiceTest {
                 List.of(lmVault)
         );
         lmService.saveCredentialsToPath(
+                "9",
+                "http://192.168.5.10:6600",
                 "agent_counter_9",
                 "MachineSecret!99",
                 lmVault,
@@ -64,6 +87,8 @@ class AgentCredentialVaultServiceTest {
         );
         Optional<AgentCredentialVaultService.LoadedCredentials> lmLoaded = lmService.loadCredentials();
         assertThat(lmLoaded).isPresent();
+        assertThat(lmLoaded.get().counterId()).isEqualTo("9");
+        assertThat(lmLoaded.get().serverUrl()).isEqualTo("http://192.168.5.10:6600");
         assertThat(lmLoaded.get().clientId()).isEqualTo("agent_counter_9");
         assertThat(lmLoaded.get().clientSecret()).isEqualTo("MachineSecret!99");
         assertThat(lmLoaded.get().scope()).isEqualTo(DpapiCredentialProtector.Scope.LOCAL_MACHINE);
@@ -83,45 +108,40 @@ class AgentCredentialVaultServiceTest {
         );
 
         service.saveCredentialsToPath(
+                "2",
+                "http://192.168.10.2:6600",
                 "machine_client",
                 "machine_secret",
                 machineVault,
                 DpapiCredentialProtector.Scope.LOCAL_MACHINE
         );
 
-        // Fallback to machine vault when user vault absent
         assertThat(service.loadCredentials())
                 .isPresent()
                 .get()
                 .satisfies(creds -> {
+                    assertThat(creds.counterId()).isEqualTo("2");
                     assertThat(creds.clientId()).isEqualTo("machine_client");
                     assertThat(creds.clientSecret()).isEqualTo("machine_secret");
                 });
 
-        // Update clientId while leaving new secret blank -> promotes cleanly to user vault keeping existing secret
+        // Update counterId/serverUrl/clientId while leaving secret blank -> promotes to user vault keeping existing secret
         AgentCredentialVaultService.LoadedCredentials preserved =
-                service.saveUserCredentialsPreservingSecret("rotated_client_id", "", null);
+                service.saveUserSettings("4", "http://192.168.10.50:6600", "rotated_client_id", "", null);
+        assertThat(preserved.counterId()).isEqualTo("4");
+        assertThat(preserved.serverUrl()).isEqualTo("http://192.168.10.50:6600");
         assertThat(preserved.clientId()).isEqualTo("rotated_client_id");
         assertThat(preserved.clientSecret()).isEqualTo("machine_secret");
 
-        // User vault now overrides machine vault
-        assertThat(service.loadCredentials())
-                .isPresent()
-                .get()
-                .satisfies(creds -> {
-                    assertThat(creds.clientId()).isEqualTo("rotated_client_id");
-                    assertThat(creds.clientSecret()).isEqualTo("machine_secret");
-                });
-
         // Rotate secret explicitly
-        service.saveUserCredentialsPreservingSecret("rotated_client_id", "brand_new_secret", null);
+        service.saveUserSettings("4", "http://192.168.10.50:6600", "rotated_client_id", "brand_new_secret", null);
         assertThat(service.loadCredentials())
                 .isPresent()
                 .get()
                 .extracting(AgentCredentialVaultService.LoadedCredentials::clientSecret)
                 .isEqualTo("brand_new_secret");
 
-        // Error if blank secret and no prior secret exists
+        // Error if clientId supplied with blank secret when no prior secret exists
         AgentCredentialVaultService emptyService = new AgentCredentialVaultService(
                 protector,
                 tempDir.resolve("empty-user.dpapi"),
@@ -138,6 +158,8 @@ class AgentCredentialVaultServiceTest {
         assertThat(Files.isRegularFile(scriptPath)).isTrue();
 
         Path psOutVault = tempDir.resolve("ps-generated").resolve("agent-credentials.dpapi");
+        String psCounterId = "8";
+        String psServerUrl = "http://10.0.0.88:6600";
         String psClientId = "agent_ps_interop";
         String psSecret = "PsSecret!@#2026_Zafta";
 
@@ -146,6 +168,8 @@ class AgentCredentialVaultServiceTest {
                 "-NoProfile",
                 "-ExecutionPolicy", "Bypass",
                 "-File", scriptPath.toString(),
+                "-CounterId", psCounterId,
+                "-ServerUrl", psServerUrl,
                 "-ClientId", psClientId,
                 "-ClientSecret", psSecret,
                 "-Scope", "CurrentUser",
@@ -158,9 +182,8 @@ class AgentCredentialVaultServiceTest {
         boolean finished = process.waitFor(20, TimeUnit.SECONDS);
         assertThat(finished).isTrue();
         assertThat(process.exitValue()).withFailMessage("PS script failed: %s", output).isZero();
-        assertThat(output).contains("Verify   : OK");
+        assertThat(output).contains("Verify    : OK");
 
-        // Now verify Java AgentCredentialVaultService decrypts the PowerShell-generated vault cleanly
         AgentCredentialVaultService service = new AgentCredentialVaultService(
                 new DpapiCredentialProtector(),
                 psOutVault,
@@ -168,6 +191,8 @@ class AgentCredentialVaultServiceTest {
         );
         Optional<AgentCredentialVaultService.LoadedCredentials> loaded = service.loadCredentials();
         assertThat(loaded).isPresent();
+        assertThat(loaded.get().counterId()).isEqualTo(psCounterId);
+        assertThat(loaded.get().serverUrl()).isEqualTo(psServerUrl);
         assertThat(loaded.get().clientId()).isEqualTo(psClientId);
         assertThat(loaded.get().clientSecret()).isEqualTo(psSecret);
     }
@@ -187,17 +212,14 @@ class AgentCredentialVaultServiceTest {
         props.setFailureCooldownSeconds(60);
 
         AgentTokenService tokenService = new AgentTokenService(props, "http://127.0.0.1:65535");
-        // Missing before vault applied -> missing credentials triggers cooldown
         assertThat(tokenService.getValidAccessToken()).isNull();
         assertThat(tokenService.getAuthStatus()).isEqualTo(AppNotifier.AuthStatus.MISSING_CREDENTIALS);
         assertThat(tokenService.isInAuthFailureCooldown()).isTrue();
 
-        // Startup vault wiring sets credentials
         tokenService.setCredentialVaultService(vaultService);
         assertThat(props.getClientId()).isEqualTo("counter_agent_5");
         assertThat(props.getClientSecret()).isEqualTo("vault-secret-5");
 
-        // Live rotation updates properties and clears failure cooldown + tokens
         tokenService.reloadCredentials("counter_agent_5_rotated", "new-rotated-secret");
         assertThat(props.getClientId()).isEqualTo("counter_agent_5_rotated");
         assertThat(props.getClientSecret()).isEqualTo("new-rotated-secret");

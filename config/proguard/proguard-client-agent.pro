@@ -29,6 +29,12 @@
 -keep class com.zafta.client.agent.config.AgentCredentialVaultService$** { *; }
 -keep class com.zafta.client.agent.config.DpapiCredentialProtector { *; }
 -keep class com.zafta.client.agent.config.DpapiCredentialProtector$** { *; }
+-keep class com.zafta.client.agent.config.DpapiVaultEnvironmentLoader { *; }
+-keep class com.zafta.client.agent.config.SettingsPasswordPolicy { *; }
+-keep class com.zafta.client.agent.config.SettingsPasswordVaultService { *; }
+-keep class com.zafta.client.agent.config.SettingsPasswordVaultService$** { *; }
+-keep class com.zafta.client.agent.ui.dialogs.SettingsPasswordDialog { *; }
+-keep class com.zafta.client.agent.ui.dialogs.SettingsPasswordDialog$** { *; }
 -keep class com.zafta.client.agent.config.AgentErrorDecoder { *; }
 -keep class com.zafta.client.agent.services.AgentTokenService { *; }
 -keep class com.zafta.client.agent.system.RuntimeIntegrityGuard { *; }

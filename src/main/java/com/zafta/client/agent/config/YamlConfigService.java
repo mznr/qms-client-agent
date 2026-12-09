@@ -58,37 +58,17 @@ public class YamlConfigService {
             );
 
             ApplicationSettings settings = new ApplicationSettings();
-            if (root.zafta != null && root.zafta.counter != null) {
+            if (root != null && root.zafta != null && root.zafta.counter != null) {
                 settings.setCounterId(root.zafta.counter.id);
             }
-            if (root.qms != null && root.qms.server != null) {
+            if (root != null && root.qms != null && root.qms.server != null) {
                 settings.setServerUrl(root.qms.server.url);
             }
             return settings;
 
         } catch (Exception e) {
-            LOGGER.error("Failed to load YAML config", e);
+            LOGGER.error("Failed to load YAML fallback config", e);
             return null;
-        }
-    }
-
-    public void save(String counterId, String serverUrl) {
-        try {
-            File file = resolveConfigFile();
-
-            RootConfig root = mapper.readValue(file, RootConfig.class);
-
-            if (root.zafta != null && root.zafta.counter != null) {
-                root.zafta.counter.id = counterId;
-            }
-            if (root.qms != null && root.qms.server != null) {
-                root.qms.server.url = serverUrl;
-            }
-
-            mapper.writeValue(file, root);
-
-        } catch (Exception e) {
-            LOGGER.error("Failed to save YAML config", e);
         }
     }
 }

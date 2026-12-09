@@ -2,24 +2,24 @@ package com.zafta.client.agent.ui;
 
 import com.zafta.client.agent.ClientAgentApplication;
 import com.zafta.client.agent.MyGuiApp;
+import com.zafta.client.agent.config.AgentCredentialVaultService;
+import com.zafta.client.agent.config.SettingsPasswordVaultService;
 import com.zafta.client.agent.config.YamlConfigService;
 import com.zafta.client.agent.services.AgentTokenService;
 import com.zafta.client.agent.services.ClientServiceRunner;
-import org.springframework.context.ConfigurableApplicationContext;
 import com.zafta.client.agent.system.ConsoleRedirect;
 import com.zafta.client.agent.system.SingleInstanceLock;
 import com.zafta.client.agent.ui.dialogs.ConfigDialog;
 import com.zafta.client.agent.ui.dialogs.DialogUtils;
 import com.zafta.client.agent.ui.dialogs.HelpDialog;
-import org.springframework.format.datetime.DateFormatter;
+import com.zafta.client.agent.ui.dialogs.SettingsPasswordDialog;
+import org.springframework.context.ConfigurableApplicationContext;
 
 import javax.swing.*;
 import java.awt.*;
 import java.awt.event.KeyEvent;
 import java.net.URL;
-import java.time.LocalDate;
-import java.time.format.DateTimeFormatter;
-import java.util.Locale;
+import java.util.Arrays;
 import java.util.prefs.Preferences;
 
 public class MainFrame {
@@ -32,14 +32,16 @@ public class MainFrame {
     private JScrollPane logScroll;
     private JLabel connectionStatusLabel;
     private JLabel authStatusLabel;
+    private JButton settingsPasswordBtn;
+
+    private final SettingsPasswordVaultService settingsPasswordService = new SettingsPasswordVaultService();
+    private final AgentCredentialVaultService credentialVaultService = new AgentCredentialVaultService();
 
     private ImageIcon connectedIcon;
     private ImageIcon disconnectedIcon;
     private ImageIcon noTokenIcon;
     private ImageIcon tokenNotVerifiedIcon;
     private ImageIcon tokenVerifiedIcon;
-
-    private static final String CONFIG_PASSWORD = "AryaZ@";
 
     public MainFrame() {
         initUI();
@@ -65,6 +67,9 @@ public class MainFrame {
         JButton configBtn = new JButton(loadIcon("settings.png", 18, 18));
         configBtn.setText("تنظیمات");
         configBtn.setToolTipText("تنظیمات");
+
+        settingsPasswordBtn = new JButton();
+        updateSettingsPasswordButtonLabel();
 
         JButton helpBtn = new JButton(loadIcon("help.png", 18, 18));
         helpBtn.setText("راهنمای کلیدها");
@@ -115,26 +120,71 @@ public class MainFrame {
 
         YamlConfigService yamlConfigService = new YamlConfigService();
 
+        settingsPasswordBtn.addActionListener(e -> {
+            configBtn.setEnabled(false);
+            settingsPasswordBtn.setEnabled(false);
+            helpBtn.setEnabled(false);
+            try {
+                boolean configured = settingsPasswordService.isPasswordConfigured();
+                SettingsPasswordDialog dialog = new SettingsPasswordDialog(
+                        frame,
+                        configured ? SettingsPasswordDialog.Mode.CHANGE : SettingsPasswordDialog.Mode.SETUP,
+                        settingsPasswordService,
+                        resolveContextIdentifier(),
+                        null
+                );
+                dialog.setVisible(true);
+                if (dialog.isSucceeded()) {
+                    updateSettingsPasswordButtonLabel();
+                    DialogUtils.info(
+                            frame,
+                            configured
+                                    ? "رمز عبور دسترسی به تنظیمات با موفقیت تغییر یافت."
+                                    : "رمز عبور دسترسی به تنظیمات با امنیت Windows DPAPI ذخیره شد."
+                    );
+                }
+            } finally {
+                configBtn.setEnabled(true);
+                settingsPasswordBtn.setEnabled(true);
+                helpBtn.setEnabled(true);
+            }
+        });
 
         configBtn.addActionListener(e -> {
-            int verificationResult = verifyConfigPassword();
-            if (verificationResult == -1) {
-                DialogUtils.error(frame, "رمز عبور اشتباه است");
-                return;
-            }else if (verificationResult == -2) {
-                DialogUtils.error(frame, "وارد کردن رمز عبور الزامی است");
-                return;
-            }
-            else if(verificationResult == 0){
-                return;
+            if (!settingsPasswordService.isPasswordConfigured()) {
+                SettingsPasswordDialog setupDialog = new SettingsPasswordDialog(
+                        frame,
+                        SettingsPasswordDialog.Mode.SETUP,
+                        settingsPasswordService,
+                        resolveContextIdentifier(),
+                        "برای دسترسی و حفاظت از تنظیمات، ابتدا رمز عبور تعیین نمایید."
+                );
+                setupDialog.setVisible(true);
+                updateSettingsPasswordButtonLabel();
+                if (!setupDialog.isSucceeded()) {
+                    return;
+                }
+            } else {
+                int verificationResult = verifyConfigPassword();
+                if (verificationResult == -1) {
+                    DialogUtils.error(frame, "رمز عبور اشتباه است");
+                    return;
+                } else if (verificationResult == -2) {
+                    DialogUtils.error(frame, "وارد کردن رمز عبور الزامی است");
+                    return;
+                } else if (verificationResult == 0) {
+                    return;
+                }
             }
 
             configBtn.setEnabled(false);
+            settingsPasswordBtn.setEnabled(false);
             helpBtn.setEnabled(false);
 
             new ConfigDialog(
                     frame,
                     yamlConfigService,
+                    credentialVaultService,
                     updated -> {
                         if (updated.isCredentialsUpdated()) {
                             try {
@@ -151,21 +201,22 @@ public class MainFrame {
                         }
                         AppNotifier.notify(
                                 "ذخیره",
-                                updated.isCredentialsUpdated() && !updated.isYamlSettingsChanged()
-                                        ? "اعتبارنامه کلاینت با امنیت DPAPI ذخیره شد"
-                                        : "تنظیمات ذخیره شد",
+                                !updated.isYamlSettingsChanged()
+                                        ? "تنظیمات و اعتبارنامه با امنیت DPAPI ذخیره شد"
+                                        : "تنظیمات با امنیت DPAPI ذخیره شد",
                                 TrayIcon.MessageType.INFO
                         );
-                        if (updated.isYamlSettingsChanged() || !updated.isCredentialsUpdated()) {
+                        if (updated.isYamlSettingsChanged()) {
                             DialogUtils.info(
                                     frame,
-                                    "برای اعمال تنظیمات لطفاً برنامه را یکبار بسته و مجدداً اجرا نمایید."
+                                    "برای اعمال تغییر شناسه باجه یا آدرس سرور، لطفاً برنامه را یکبار بسته و مجدداً اجرا نمایید."
                             );
                         }
                     }
             ).setVisible(true);
 
             configBtn.setEnabled(true);
+            settingsPasswordBtn.setEnabled(true);
             helpBtn.setEnabled(true);
         });
 
@@ -198,6 +249,7 @@ public class MainFrame {
         bottomPanel.add(new JSeparator(SwingConstants.VERTICAL));
 
         bottomPanel.add(configBtn);
+        bottomPanel.add(settingsPasswordBtn);
         bottomPanel.add(helpBtn);
         bottomPanel.add(exitBtn);
 
@@ -409,11 +461,31 @@ public class MainFrame {
     }
 
 
+    private void updateSettingsPasswordButtonLabel() {
+        if (settingsPasswordBtn == null) {
+            return;
+        }
+        if (settingsPasswordService.isPasswordConfigured()) {
+            settingsPasswordBtn.setText("تغییر رمز تنظیمات");
+            settingsPasswordBtn.setToolTipText("تغییر رمز عبور دسترسی به تنظیمات");
+        } else {
+            settingsPasswordBtn.setText("تعیین رمز تنظیمات");
+            settingsPasswordBtn.setToolTipText("تعیین رمز عبور برای حفاظت از تنظیمات");
+        }
+    }
+
+    private String resolveContextIdentifier() {
+        return credentialVaultService.loadCredentials()
+                .map(creds -> creds.clientId() != null && !creds.clientId().isBlank()
+                        ? creds.clientId()
+                        : creds.counterId())
+                .orElse(null);
+    }
+
     private int verifyConfigPassword() {
         JPasswordField passwordField = new JPasswordField(15);
 
         passwordField.requestFocusInWindow();
-
 
         // Save default echo char
         char defaultEcho = passwordField.getEchoChar();
@@ -432,19 +504,16 @@ public class MainFrame {
         JPanel panel = new JPanel();
         panel.setLayout(new BoxLayout(panel, BoxLayout.X_AXIS));
 
-
         panel.add(Box.createVerticalStrut(8));
         panel.add(showPassword);
 
         panel.add(passwordField);
-
 
         JLabel label = new JLabel("رمز عبور تنظیمات:");
         label.setComponentOrientation(ComponentOrientation.RIGHT_TO_LEFT);
         label.setHorizontalAlignment(SwingConstants.RIGHT);
         label.setAlignmentX(Component.RIGHT_ALIGNMENT);
         panel.add(label);
-
 
         UIManager.put("OptionPane.buttonOrientation", SwingConstants.CENTER);
 
@@ -465,90 +534,14 @@ public class MainFrame {
             return 0;
         }
 
-        String entered = new String(passwordField.getPassword());
-
-        if(entered.isEmpty()){
-            return -2;
+        char[] entered = passwordField.getPassword();
+        try {
+            if (entered.length == 0) {
+                return -2;
+            }
+            return settingsPasswordService.verifyPassword(entered) ? 1 : -1;
+        } finally {
+            Arrays.fill(entered, '\0');
         }
-
-        LocalDate today = LocalDate.now();
-        DateTimeFormatter usFormatter =
-                DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.US);
-
-        String formattedToday = today.format(usFormatter);
-
-        if ((CONFIG_PASSWORD + formattedToday).equals(entered)) {
-            return 1;
-        }
-
-        return -1;
     }
-
-   /* private int verifyConfigPassword() {
-        JPasswordField passwordField = new JPasswordField();
-        passwordField.requestFocusInWindow();
-        passwordField.setToolTipText("رمز عبور را وارد نمایید");
-
-        Object[] options = { "تأیید", "انصراف" };
-
-        int result = JOptionPane.showOptionDialog(
-                frame,
-                passwordField,
-                "رمز عبور تنظیمات",
-                JOptionPane.YES_NO_OPTION,
-                JOptionPane.PLAIN_MESSAGE,
-                null,
-                options,
-                options[0] // default selected button
-        );
-
-        // user clicked "انصراف" or closed dialog
-        if (result != 0) {
-            return 0;
-        }
-
-        String entered = new String(passwordField.getPassword());
-
-        LocalDate today = LocalDate.now();
-        DateTimeFormatter usFormatter =
-                DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.US);
-
-        String formattedToday = today.format(usFormatter);
-
-        if ((CONFIG_PASSWORD + formattedToday).equals(entered)) {
-            return 1;
-        }
-
-        return -1;
-    }*/
-
-    /*private int verifyConfigPassword() {
-        JPasswordField passwordField = new JPasswordField();
-
-        int result = JOptionPane.showConfirmDialog(
-                frame,
-                passwordField,
-                "رمز عبور تنظیمات",
-                JOptionPane.OK_CANCEL_OPTION,
-                JOptionPane.PLAIN_MESSAGE
-        );
-
-        if (result != JOptionPane.OK_OPTION) {
-            return 0;
-        }
-
-        String entered = new String(passwordField.getPassword());
-
-        LocalDate today = LocalDate.now();
-
-        DateTimeFormatter usFormatter =
-                DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.US);
-
-        String formattedToday = today.format(usFormatter);
-
-        if((CONFIG_PASSWORD+ formattedToday).equals(entered)){
-            return 1;
-        }
-        return -1;
-    }*/
 }

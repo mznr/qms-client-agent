@@ -20,8 +20,9 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * Loads and stores {@code qms.auth.client-id} and {@code qms.auth.client-secret}
- * inside a Windows DPAPI-protected vault file rather than plaintext YAML.
+ * Loads and stores protected agent configuration and credentials
+ * ({@code zafta.counter.id}, {@code qms.server.url}, {@code qms.auth.client-id},
+ * and {@code qms.auth.client-secret}) inside a Windows DPAPI-protected vault file.
  *
  * <p>Lookup precedence:
  * <ol>
@@ -93,8 +94,20 @@ public class AgentCredentialVaultService {
     public LoadedCredentials saveUserCredentials(String clientId, String clientSecret) {
         String normalizedId = normalizeRequired(clientId, "Client ID");
         String normalizedSecret = normalizeRequired(clientSecret, "Client Secret");
-        saveToPath(normalizedId, normalizedSecret, userVaultPath, DpapiCredentialProtector.Scope.CURRENT_USER);
+        Optional<LoadedCredentials> existing = loadCredentials();
+        String existingCounterId = existing.map(LoadedCredentials::counterId).orElse("");
+        String existingServerUrl = existing.map(LoadedCredentials::serverUrl).orElse("");
+        saveToPath(
+                existingCounterId,
+                existingServerUrl,
+                normalizedId,
+                normalizedSecret,
+                userVaultPath,
+                DpapiCredentialProtector.Scope.CURRENT_USER
+        );
         return new LoadedCredentials(
+                existingCounterId,
+                existingServerUrl,
                 normalizedId,
                 normalizedSecret,
                 userVaultPath.toAbsolutePath().toString(),
@@ -103,26 +116,83 @@ public class AgentCredentialVaultService {
     }
 
     /**
-     * Saves credentials to the user's {@code %LOCALAPPDATA%} DPAPI vault.
-     * When {@code maybeNewSecret} is null or blank, keeps the currently stored secret
-     * (from user vault, machine vault, or fallback secret) while updating {@code clientId}.
+     * Saves credentials to the user's {@code %LOCALAPPDATA%} DPAPI vault while preserving
+     * stored {@code counterId}, {@code serverUrl}, and (when {@code maybeNewSecret} is blank)
+     * existing {@code clientSecret}.
      */
     public LoadedCredentials saveUserCredentialsPreservingSecret(
             String clientId,
             String maybeNewSecret,
             String fallbackExistingSecret) {
+        Optional<LoadedCredentials> existing = loadCredentials();
+        String existingCounterId = existing.map(LoadedCredentials::counterId).orElse("");
+        String existingServerUrl = existing.map(LoadedCredentials::serverUrl).orElse("");
         String normalizedId = normalizeRequired(clientId, "Client ID");
-        String effectiveSecret = maybeNewSecret == null ? "" : maybeNewSecret.trim();
-        if (effectiveSecret.isEmpty()) {
-            effectiveSecret = loadCredentials()
-                    .map(LoadedCredentials::clientSecret)
-                    .filter(s -> !s.isBlank())
-                    .orElseGet(() -> fallbackExistingSecret == null ? "" : fallbackExistingSecret.trim());
-        }
+        String effectiveSecret = resolveEffectiveSecret(maybeNewSecret, existing.orElse(null), fallbackExistingSecret);
         if (effectiveSecret.isEmpty()) {
             throw new IllegalArgumentException("Client Secret must be provided because no secret is currently stored");
         }
-        return saveUserCredentials(normalizedId, effectiveSecret);
+        saveToPath(
+                existingCounterId,
+                existingServerUrl,
+                normalizedId,
+                effectiveSecret,
+                userVaultPath,
+                DpapiCredentialProtector.Scope.CURRENT_USER
+        );
+        return new LoadedCredentials(
+                existingCounterId,
+                existingServerUrl,
+                normalizedId,
+                effectiveSecret,
+                userVaultPath.toAbsolutePath().toString(),
+                DpapiCredentialProtector.Scope.CURRENT_USER
+        );
+    }
+
+    /**
+     * Atomically stores all agent settings ({@code counterId}, {@code serverUrl},
+     * {@code clientId}, and {@code clientSecret}) into {@code %LOCALAPPDATA%\Zafta\client-agent\agent-credentials.dpapi}.
+     * When {@code maybeNewSecret} is blank and {@code clientId} is non-blank, preserves the stored secret.
+     */
+    public LoadedCredentials saveUserSettings(
+            String counterId,
+            String serverUrl,
+            String clientId,
+            String maybeNewSecret,
+            String fallbackExistingSecret) {
+        String normalizedCounterId = normalizeRequired(counterId, "Counter ID");
+        String normalizedServerUrl = normalizeRequired(serverUrl, "Server URL");
+        String normalizedClientId = trimToEmpty(clientId);
+        Optional<LoadedCredentials> existing = loadCredentials();
+        String effectiveSecret = trimToEmpty(maybeNewSecret);
+
+        if (!effectiveSecret.isEmpty() && normalizedClientId.isEmpty()) {
+            throw new IllegalArgumentException("Client ID must not be blank when Client Secret is provided");
+        }
+        if (!normalizedClientId.isEmpty() && effectiveSecret.isEmpty()) {
+            effectiveSecret = resolveEffectiveSecret(maybeNewSecret, existing.orElse(null), fallbackExistingSecret);
+            if (effectiveSecret.isEmpty()) {
+                throw new IllegalArgumentException("Client Secret must be provided because no secret is currently stored");
+            }
+        }
+
+        saveToPath(
+                normalizedCounterId,
+                normalizedServerUrl,
+                normalizedClientId,
+                effectiveSecret,
+                userVaultPath,
+                DpapiCredentialProtector.Scope.CURRENT_USER
+        );
+        return new LoadedCredentials(
+                normalizedCounterId,
+                normalizedServerUrl,
+                normalizedClientId,
+                effectiveSecret,
+                userVaultPath.toAbsolutePath().toString(),
+                DpapiCredentialProtector.Scope.CURRENT_USER
+        );
     }
 
     public void saveCredentialsToPath(
@@ -130,9 +200,45 @@ public class AgentCredentialVaultService {
             String clientSecret,
             Path targetPath,
             DpapiCredentialProtector.Scope scope) {
-        String normalizedId = normalizeRequired(clientId, "Client ID");
-        String normalizedSecret = normalizeRequired(clientSecret, "Client Secret");
-        saveToPath(normalizedId, normalizedSecret, Objects.requireNonNull(targetPath, "targetPath must not be null"), scope);
+        saveCredentialsToPath("", "", clientId, clientSecret, targetPath, scope);
+    }
+
+    public void saveCredentialsToPath(
+            String counterId,
+            String serverUrl,
+            String clientId,
+            String clientSecret,
+            Path targetPath,
+            DpapiCredentialProtector.Scope scope) {
+        String normCounter = trimToEmpty(counterId);
+        String normUrl = trimToEmpty(serverUrl);
+        String normClientId = trimToEmpty(clientId);
+        String normClientSecret = trimToEmpty(clientSecret);
+        if (normCounter.isEmpty() && normUrl.isEmpty() && normClientId.isEmpty() && normClientSecret.isEmpty()) {
+            throw new IllegalArgumentException("At least one configuration or credential field must be non-blank");
+        }
+        saveToPath(
+                normCounter,
+                normUrl,
+                normClientId,
+                normClientSecret,
+                Objects.requireNonNull(targetPath, "targetPath must not be null"),
+                scope
+        );
+    }
+
+    private static String resolveEffectiveSecret(
+            String maybeNewSecret,
+            LoadedCredentials existing,
+            String fallbackExistingSecret) {
+        String trimmedNew = trimToEmpty(maybeNewSecret);
+        if (!trimmedNew.isEmpty()) {
+            return trimmedNew;
+        }
+        if (existing != null && existing.clientSecret() != null && !existing.clientSecret().isBlank()) {
+            return existing.clientSecret().trim();
+        }
+        return trimToEmpty(fallbackExistingSecret);
     }
 
     private Optional<LoadedCredentials> readVaultFile(Path path, String sourceLabel) {
@@ -170,17 +276,26 @@ public class AgentCredentialVaultService {
 
             String decryptedJson = protector.unprotectFromBase64(cipherBase64);
             JsonNode payload = objectMapper.readTree(decryptedJson);
+            String counterId = payload.path("counterId").asString("").trim();
+            String serverUrl = payload.path("serverUrl").asString("").trim();
             String clientId = payload.path("clientId").asString("").trim();
             String clientSecret = payload.path("clientSecret").asString("").trim();
 
-            if (clientId.isEmpty() && clientSecret.isEmpty()) {
-                LOGGER.warn("DPAPI vault at {} decrypted cleanly but has blank credentials", path.toAbsolutePath());
+            if (counterId.isEmpty() && serverUrl.isEmpty() && clientId.isEmpty() && clientSecret.isEmpty()) {
+                LOGGER.warn("DPAPI vault at {} decrypted cleanly but has no configured fields", path.toAbsolutePath());
                 return Optional.empty();
             }
 
-            LOGGER.info("Loaded DPAPI credentials for clientId '{}' from {} ({})",
-                    clientId, sourceLabel, path.toAbsolutePath());
-            return Optional.of(new LoadedCredentials(clientId, clientSecret, path.toAbsolutePath().toString(), scope));
+            LOGGER.info("Loaded DPAPI vault configuration (counterId='{}', clientId='{}') from {} ({})",
+                    counterId, clientId, sourceLabel, path.toAbsolutePath());
+            return Optional.of(new LoadedCredentials(
+                    counterId,
+                    serverUrl,
+                    clientId,
+                    clientSecret,
+                    path.toAbsolutePath().toString(),
+                    scope
+            ));
         } catch (Exception ex) {
             LOGGER.warn("Could not read DPAPI vault at {}: {}", path.toAbsolutePath(), ex.getMessage());
             return Optional.empty();
@@ -188,6 +303,8 @@ public class AgentCredentialVaultService {
     }
 
     private void saveToPath(
+            String counterId,
+            String serverUrl,
             String clientId,
             String clientSecret,
             Path targetPath,
@@ -198,8 +315,18 @@ public class AgentCredentialVaultService {
         try {
             Map<String, Object> secretPayload = new LinkedHashMap<>();
             secretPayload.put("version", VAULT_VERSION);
-            secretPayload.put("clientId", clientId);
-            secretPayload.put("clientSecret", clientSecret);
+            if (!counterId.isEmpty()) {
+                secretPayload.put("counterId", counterId);
+            }
+            if (!serverUrl.isEmpty()) {
+                secretPayload.put("serverUrl", serverUrl);
+            }
+            if (!clientId.isEmpty()) {
+                secretPayload.put("clientId", clientId);
+            }
+            if (!clientSecret.isEmpty()) {
+                secretPayload.put("clientSecret", clientSecret);
+            }
             String secretJson = objectMapper.writeValueAsString(secretPayload);
 
             String cipherBase64 = protector.protectToBase64(secretJson, effectiveScope);
@@ -232,8 +359,8 @@ public class AgentCredentialVaultService {
                 Files.deleteIfExists(tempFile);
             }
 
-            LOGGER.info("Saved DPAPI credentials ({}) for clientId '{}' to {}",
-                    effectiveScope.getLabel(), clientId, absTarget);
+            LOGGER.info("Saved DPAPI vault ({}, counterId='{}', clientId='{}') to {}",
+                    effectiveScope.getLabel(), counterId, clientId, absTarget);
         } catch (IOException ex) {
             throw new IllegalStateException("Failed to write DPAPI credential vault to " + targetPath.toAbsolutePath(), ex);
         }
@@ -244,6 +371,10 @@ public class AgentCredentialVaultService {
             throw new IllegalArgumentException(fieldName + " must not be blank");
         }
         return value.trim();
+    }
+
+    private static String trimToEmpty(String value) {
+        return value == null ? "" : value.trim();
     }
 
     public static Path resolveDefaultUserVaultPath() {
@@ -262,6 +393,8 @@ public class AgentCredentialVaultService {
     }
 
     public record LoadedCredentials(
+            String counterId,
+            String serverUrl,
             String clientId,
             String clientSecret,
             String sourcePath,

@@ -11,9 +11,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 class YamlConfigServiceTest {
 
     @Test
-    void loadsAndSavesApplicationYamlWithoutDocumentStartMarker(@TempDir Path tempDir) throws Exception {
+    void loadsReadOnlyApplicationYamlFallbackDefaults(@TempDir Path tempDir) throws Exception {
         Path yamlFile = tempDir.resolve("application.yml");
-        Files.writeString(yamlFile, """
+        String originalContent = """
                 server:
                   port: 6601
                 zafta:
@@ -29,7 +29,8 @@ class YamlConfigServiceTest {
                     name: "QMS Client Agent"
                     version: "1.3.4"
                     description: "Zafta QMS Client"
-                """);
+                """;
+        Files.writeString(yamlFile, originalContent);
 
         YamlConfigService service = new YamlConfigService(yamlFile.toFile());
 
@@ -37,15 +38,6 @@ class YamlConfigServiceTest {
         assertThat(initial).isNotNull();
         assertThat(initial.getCounterId()).isEqualTo("1");
         assertThat(initial.getServerUrl()).isEqualTo("http://localhost:6600");
-
-        service.save("7", "http://192.168.1.50:6600");
-
-        String written = Files.readString(yamlFile);
-        assertThat(written).doesNotStartWith("---");
-
-        ApplicationSettings reloaded = service.load();
-        assertThat(reloaded).isNotNull();
-        assertThat(reloaded.getCounterId()).isEqualTo("7");
-        assertThat(reloaded.getServerUrl()).isEqualTo("http://192.168.1.50:6600");
+        assertThat(Files.readString(yamlFile)).isEqualTo(originalContent);
     }
 }

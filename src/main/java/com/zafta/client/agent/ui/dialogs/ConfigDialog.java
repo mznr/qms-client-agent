@@ -22,6 +22,8 @@ public class ConfigDialog extends JDialog {
     private final YamlConfigService configService;
     private final AgentCredentialVaultService vaultService;
     private final Consumer<ApplicationSettings> onSave;
+    private String initialCounterId = "";
+    private String initialServerUrl = "http://localhost:6600";
     private String initialClientId = "";
     private boolean hasStoredSecret = false;
 
@@ -119,33 +121,38 @@ public class ConfigDialog extends JDialog {
     }
 
     private void loadConfig() {
-        ApplicationSettings settings = configService.load();
-        if (settings == null) {
-            JOptionPane.showMessageDialog(
-                    this,
-                    "خطا در بارگذاری تنظیمات",
-                    "خطا",
-                    JOptionPane.ERROR_MESSAGE
-            );
-            return;
-        }
-
-        counterIdField.setText(settings.getCounterId());
-        serverUrlField.setText(extractHost(settings.getServerUrl()));
+        ApplicationSettings fallbackSettings = configService.load();
+        String fallbackCounterId = fallbackSettings != null && fallbackSettings.getCounterId() != null
+                ? fallbackSettings.getCounterId().trim()
+                : "1";
+        String fallbackServerUrl = fallbackSettings != null && fallbackSettings.getServerUrl() != null
+                ? fallbackSettings.getServerUrl().trim()
+                : "http://localhost:6600";
 
         Optional<AgentCredentialVaultService.LoadedCredentials> vaultCreds = vaultService.loadCredentials();
         if (vaultCreds.isPresent()) {
             AgentCredentialVaultService.LoadedCredentials creds = vaultCreds.get();
+            this.initialCounterId = creds.counterId() != null && !creds.counterId().isBlank()
+                    ? creds.counterId().trim()
+                    : fallbackCounterId;
+            this.initialServerUrl = creds.serverUrl() != null && !creds.serverUrl().isBlank()
+                    ? creds.serverUrl().trim()
+                    : fallbackServerUrl;
             this.initialClientId = creds.clientId() != null ? creds.clientId().trim() : "";
             this.hasStoredSecret = creds.clientSecret() != null && !creds.clientSecret().isBlank();
-            clientIdField.setText(this.initialClientId);
         } else {
-            this.initialClientId = settings.getClientId() != null ? settings.getClientId().trim() : "";
-            this.hasStoredSecret = settings.getClientSecret() != null && !settings.getClientSecret().isBlank();
-            if (!this.initialClientId.isEmpty()) {
-                clientIdField.setText(this.initialClientId);
-            }
+            this.initialCounterId = fallbackCounterId;
+            this.initialServerUrl = fallbackServerUrl;
+            this.initialClientId = fallbackSettings != null && fallbackSettings.getClientId() != null
+                    ? fallbackSettings.getClientId().trim()
+                    : "";
+            this.hasStoredSecret = fallbackSettings != null && fallbackSettings.getClientSecret() != null
+                    && !fallbackSettings.getClientSecret().isBlank();
         }
+
+        counterIdField.setText(this.initialCounterId);
+        serverUrlField.setText(extractHost(this.initialServerUrl));
+        clientIdField.setText(this.initialClientId);
         clientSecretField.setText("");
 
         if (this.hasStoredSecret) {
@@ -160,18 +167,18 @@ public class ConfigDialog extends JDialog {
 
     private void saveConfig() {
         String counterId = counterIdField.getText().trim();
-        String serverUrl = serverUrlField.getText().trim();
+        String serverHost = serverUrlField.getText().trim();
         String clientId = clientIdField.getText().trim();
         char[] rawSecret = clientSecretField.getPassword();
         String newSecret = new String(rawSecret).trim();
         Arrays.fill(rawSecret, '\0');
 
-        if (counterId.isEmpty() || serverUrl.isEmpty()) {
+        if (counterId.isEmpty() || serverHost.isEmpty()) {
             DialogUtils.error(this, "شناسه باجه و آدرس سرور الزامی هستند");
             return;
         }
 
-        boolean credentialsRequested = !clientId.equals(initialClientId) || !newSecret.isEmpty();
+        boolean credentialsChanged = !clientId.equals(initialClientId) || !newSecret.isEmpty();
         if (!newSecret.isEmpty() && clientId.isEmpty()) {
             DialogUtils.error(this, "شناسه کلاینت (Client ID) الزامی است");
             return;
@@ -181,18 +188,11 @@ public class ConfigDialog extends JDialog {
             return;
         }
 
-        ApplicationSettings oldSettings = configService.load();
-        int port = oldSettings != null ? extractPort(oldSettings.getServerUrl()) : 6600;
-        String fullUrl =
-                "http://" + serverUrl + ":" + port;
-        boolean yamlChanged = oldSettings == null
-                || !counterId.equals(oldSettings.getCounterId())
-                || !fullUrl.equals(oldSettings.getServerUrl());
-
-        /*if (counterId.equals(oldSettings.getCounterId())
-                && fullUrl.equals(oldSettings.getServerUrl())) {
-            return;
-        }*/
+        int port = extractPort(this.initialServerUrl);
+        String cleanHost = serverHost.replaceFirst("^https?://", "");
+        String fullUrl = "http://" + cleanHost + ":" + port;
+        boolean counterOrUrlChanged = !counterId.equals(this.initialCounterId)
+                || !fullUrl.equals(this.initialServerUrl);
 
         boolean confirmed = DialogUtils.confirm(
                 this,
@@ -204,40 +204,27 @@ public class ConfigDialog extends JDialog {
             return;
         }
 
-        if (yamlChanged) {
-            try {
-                configService.save(counterId, fullUrl);
-            } catch (Exception ex) {
-                DialogUtils.error(
-                        this,
-                        "خطا در ذخیره شناسه باجه یا آدرس سرور در application.yml (ممکن است نیاز به دسترسی Administrator باشد): "
-                                + ex.getMessage()
-                );
-                return;
-            }
+        AgentCredentialVaultService.LoadedCredentials saved;
+        try {
+            saved = vaultService.saveUserSettings(
+                    counterId,
+                    fullUrl,
+                    clientId,
+                    newSecret,
+                    null
+            );
+        } catch (Exception ex) {
+            DialogUtils.error(this, "خطا در ذخیره تنظیمات رمزنگاری‌شده در DPAPI: " + ex.getMessage());
+            return;
         }
 
         ApplicationSettings updated = new ApplicationSettings();
-        updated.setCounterId(counterId);
-        updated.setServerUrl(fullUrl);
-        updated.setYamlSettingsChanged(yamlChanged);
-
-        if (credentialsRequested && !clientId.isEmpty()) {
-            try {
-                AgentCredentialVaultService.LoadedCredentials saved =
-                        vaultService.saveUserCredentialsPreservingSecret(
-                                clientId,
-                                newSecret,
-                                oldSettings != null ? oldSettings.getClientSecret() : null
-                        );
-                updated.setClientId(saved.clientId());
-                updated.setClientSecret(saved.clientSecret());
-                updated.setCredentialsUpdated(true);
-            } catch (Exception ex) {
-                DialogUtils.error(this, "خطا در ذخیره رمزنگاری‌شده اعتبارنامه: " + ex.getMessage());
-                return;
-            }
-        }
+        updated.setCounterId(saved.counterId());
+        updated.setServerUrl(saved.serverUrl());
+        updated.setClientId(saved.clientId());
+        updated.setClientSecret(saved.clientSecret());
+        updated.setCredentialsUpdated(credentialsChanged && !saved.clientId().isBlank());
+        updated.setYamlSettingsChanged(counterOrUrlChanged);
 
         if (onSave != null) {
             onSave.accept(updated);

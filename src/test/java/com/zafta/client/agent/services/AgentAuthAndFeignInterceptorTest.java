@@ -31,7 +31,7 @@ class AgentAuthAndFeignInterceptorTest {
 
     @Test
     void acquiresCachesRefreshesAndRecoversAgentTokensWithoutExternalNetwork(@TempDir Path tempDir) throws Exception {
-        // Test YamlConfigService preserves qms.auth.* on save
+        // Verify read-only YamlConfigService loads defaults cleanly without mutating YAML on disk
         Path yamlFile = tempDir.resolve("application.yml");
         Files.writeString(yamlFile, """
                 server:
@@ -45,8 +45,8 @@ class AgentAuthAndFeignInterceptorTest {
                   server:
                     url: "http://localhost:6600"
                   auth:
-                    client-id: "agent_counter_1"
-                    client-secret: "secret-123"
+                    client-id: ""
+                    client-secret: ""
                 info:
                   app:
                     name: "QMS Client Agent"
@@ -54,10 +54,8 @@ class AgentAuthAndFeignInterceptorTest {
                     description: "Zafta QMS Client"
                 """);
         YamlConfigService yamlService = new YamlConfigService(yamlFile.toFile());
-        yamlService.save("3", "http://127.0.0.1:6600");
-        String savedYaml = Files.readString(yamlFile);
-        assertThat(savedYaml).contains("agent_counter_1");
-        assertThat(savedYaml).contains("secret-123");
+        assertThat(yamlService.load().getCounterId()).isEqualTo("1");
+        assertThat(yamlService.load().getServerUrl()).isEqualTo("http://localhost:6600");
 
         // Spin up minimal real JDK HttpServer or mock HttpClient
         AtomicInteger tokenCalls = new AtomicInteger(0);

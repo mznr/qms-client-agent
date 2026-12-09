@@ -50,31 +50,37 @@ Confirm `Status` is `Valid` and SHA-256 matches `SHA256SUMS`.
 ### Step 4 — Install `client-agent-<version>.exe`
 Run `client-agent-<version>.exe` (for example installing to `C:\Program Files\client-agent\`).
 
-### Step 5 — Configure Counter Settings & Protect Credentials (Windows DPAPI)
-Edit externalized `C:\Program Files\client-agent\app\config\application.yml` for non-secret counter/server properties **only** (keep `client-id` and `client-secret` blank in YAML):
+### Step 5 — Configure Counter Settings, Credentials & Settings Password (Windows DPAPI)
+Keep `C:\Program Files\client-agent\app\config\application.yml` strictly **read-only** as minimal fallback defaults (never store secrets or per-branch production overrides manually in YAML):
 ```yaml
 server:
   port: 6601
 zafta:
   counter:
-    id: "<COUNTER_ID>"
+    id: "1"
 qms:
   server:
-    url: "http://<QMS_SERVER_IP>:6600"
+    url: "http://localhost:6600"
   auth:
     client-id: "${QMS_AGENT_CLIENT_ID:}"
     client-secret: "${QMS_AGENT_CLIENT_SECRET:}"
 ```
 Configure display/serial/COM port parameters as needed for the counter hardware.
 
-Then provision the encrypted DPAPI credential vault (`agent-credentials.dpapi`) using **either**:
+Then provision the DPAPI vaults (`agent-credentials.dpapi` and `settings-auth.dpapi`) using **either**:
 - **IT Rollout Script (Machine-wide in elevated PowerShell):**
   ```powershell
-  .\deploy\set-agent-credentials.ps1 -ClientId "<PROVISIONED_CLIENT_ID>" -Scope LocalMachine -TargetPath "C:\Program Files\client-agent\app\config\agent-credentials.dpapi" -Verify
+  .\deploy\set-agent-credentials.ps1 `
+    -CounterId "<COUNTER_ID>" `
+    -ServerUrl "http://<QMS_SERVER_IP>:6600" `
+    -ClientId "<PROVISIONED_CLIENT_ID>" `
+    -PromptSettingsPassword `
+    -Scope LocalMachine `
+    -Verify
   ```
-- **Or Counter Operator GUI (No Admin Needed):** Launch `client-agent.exe`, open **تنظیمات**, enter `Client ID` + masked `Client Secret`, and save (`%LOCALAPPDATA%\Zafta\client-agent\agent-credentials.dpapi`).
+- **Or Counter Operator GUI (No Admin Needed):** Launch `client-agent.exe`, click **تعیین رمز تنظیمات** (or click **تنظیمات** directly), create the Settings access password, then save `Counter ID`, `Server URL`, `Client ID`, and `Client Secret` into `%LOCALAPPDATA%\Zafta\client-agent\`.
 
-See [`agent-configuration-manual.md`](./agent-configuration-manual.md) for simple step-by-step setup and secret rotation instructions.
+See [`agent-configuration-manual.md`](./agent-configuration-manual.md) for simple step-by-step setup, password reset recovery, and secret rotation instructions.
 
 ### Step 6 — Workstation Permissions & Launch
 - Ensure standard teller Windows accounts have **Read & Execute** (not Modify/Write) under `C:\Program Files\client-agent\` so hardened binaries and `.cfg` flags cannot be modified.

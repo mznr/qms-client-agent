@@ -1,85 +1,92 @@
 # Zafta QMS Client-Agent — Counter PC Configuration Manual
 
-This guide explains how to configure the QMS server connection, counter number, and protected **Client Credentials** (`Client ID` & `Client Secret`) on a Teller/Counter PC.
+This guide explains how to protect Settings access with a password, configure the **Counter ID**, **Server URL**, and **Client Credentials** (`Client ID` & `Client Secret`), and rotate secrets cleanly on a Teller/Counter PC.
 
 ---
 
 ## 1. Where Settings & Secrets Are Stored
 
-To protect workstation credentials against unauthorized viewing or copying:
+To prevent unauthorized viewing or tampering inside the installation folder, `client-agent` **never edits `config\application.yml`** and stores all runtime configuration inside **Windows DPAPI encrypted vaults**:
 
-| Data | Where It Lives | Security |
+| Data | Vault File | Protection |
 | :--- | :--- | :--- |
-| **Counter ID & Server URL** (`zafta.counter.id`, `qms.server.url`) | `config\application.yml` (or `app\config\application.yml`) | Plain configuration (non-secret) |
-| **Client ID & Client Secret** | Windows DPAPI Encrypted Vault (`agent-credentials.dpapi`) | Encrypted by Windows DPAPI + application entropy; cannot be decrypted if copied to another PC |
+| **Counter ID, Server URL, Client ID, Client Secret** | `agent-credentials.dpapi` | Encrypted with Windows DPAPI + application entropy (bound to this Windows user/PC) |
+| **Settings Access Password** | `settings-auth.dpapi` | Salted `PBKDF2-HMAC-SHA256` hash (`120,000` rounds) encrypted with Windows DPAPI |
+| **Fallback Defaults & Hardware Options** | `config\application.yml` | **Read-only** bootstrap defaults (`port: 6601`, fallback URL `http://localhost:6600`, HID settings) |
 
-`client-agent` checks for encrypted credentials in this order:
-1. **Current Windows User Vault** (written by the GUI Settings dialog or default PowerShell script):
-   `%LOCALAPPDATA%\Zafta\client-agent\agent-credentials.dpapi`
+For each `.dpapi` file, `client-agent` checks:
+1. **Current Windows User Vault** (written by the GUI without needing Admin rights):
+   `%LOCALAPPDATA%\Zafta\client-agent\`
 2. **Counter PC Shared / Pre-Provisioned Vault** (written by IT Admin with `-Scope LocalMachine`):
-   `config\agent-credentials.dpapi` (or `app\config\agent-credentials.dpapi`)
-3. **Environment Variables** *(optional automation fallback)*: `QMS_AGENT_CLIENT_ID` and `QMS_AGENT_CLIENT_SECRET`
-
-> Never put `client-secret` inside `config\application.yml`.
+   `config\` or `app\config\`
 
 ---
 
-## 2. Method A — Configure Using the App GUI (Easiest for Operators)
+## 2. Setting & Changing the Settings Access Password
 
-You do **not** need Windows Administrator permissions to set or update credentials this way.
+Access to the **تنظیمات (Settings)** dialog is protected by a password that follows QMS complexity rules (**8–128 English printable characters with no spaces**, containing uppercase `A–Z`, lowercase `a–z`, digit `0–9`, and special character such as `!@#$%`, with no repeated/sequential patterns).
 
-1. Double-click the **Zafta Client-Agent** tray icon (or open its main window) and click **تنظیمات (Settings)**.
-2. Enter the configuration password (`AryaZ@` or branch config password).
-3. Fill in the fields:
-   - **شناسه باجه (Counter ID):** Counter number assigned in QMS (for example, `1`).
+### First-Time Password Setup (GUI)
+- Click **تعیین رمز تنظیمات (Set Settings Password)** on the main window, **or** click **تنظیمات (Settings)** directly — the app will prompt you to create a password first.
+- Enter **رمز عبور جدید** and **تکرار رمز عبور جدید**, then click **ذخیره**.
+- Once saved, the button automatically changes to **تغییر رمز تنظیمات**.
+
+### Changing an Existing Password (GUI)
+1. Click **تغییر رمز تنظیمات (Change Settings Password)**.
+2. Enter **رمز عبور فعلی (Current Password)**, **رمز عبور جدید (New Password)**, and **تکرار رمز عبور جدید (Confirm Password)**.
+3. Click **ذخیره**.
+
+### If the Settings Password Is Forgotten (IT Recovery)
+Run `set-agent-credentials.ps1 -ResetSettingsPassword` (with `-Scope LocalMachine` in an elevated PowerShell if provisioned machine-wide, or without `-Scope` for CurrentUser), then set a fresh password on next launch.
+
+---
+
+## 3. Method A — Configure Settings Using the App GUI (No Admin Needed)
+
+Because all GUI changes save to `%LOCALAPPDATA%\Zafta\client-agent\`, standard teller accounts do **not** need Windows Administrator rights.
+
+1. Open **Zafta Client-Agent** and click **تنظیمات (Settings)**, then enter your Settings password.
+2. Enter:
+   - **شناسه باجه (Counter ID):** Counter number in QMS (for example, `1`).
    - **آدرس سرور (Server URL):** QMS server IP or hostname (for example, `192.168.1.10`).
    - **شناسه کلاینت (Client ID):** Agent ID from QMS Admin (**Admin → Agent Clients**, e.g. `agent_counter_1`).
-   - **کلید امنیتی جدید (Client Secret):** Paste the one-time secret copied from QMS Admin.
-     - *If a secret is already stored, the dialog shows a green DPAPI status line. Leave the secret box blank if you only want to keep the existing secret.*
-4. Click **ذخیره (Save)** and confirm.
-   - If you only changed **Client ID / Client Secret**, the agent reloads and authenticates **automatically within a few seconds** — no restart required.
-   - If you changed **Counter ID / Server URL**, close and reopen `client-agent` when prompted *(requires write permission to the installation `config\` folder if changed)*.
+   - **کلید امنیتی جدید (Client Secret):** Paste the one-time secret copied from QMS Admin *(if the green DPAPI status confirms a secret is already saved, leave this blank to keep it)*.
+3. Click **ذخیره (Save)** and confirm.
+   - If you changed **Counter ID** or **Server URL**, close and reopen `client-agent` when prompted so the server connection rebinds.
+   - If you only rotated **Client ID / Client Secret**, the agent re-authenticates **automatically within 5 seconds** with no restart required.
 
 ---
 
-## 3. Method B — Configure Using PowerShell (Recommended for IT Rollout)
+## 4. Method B — Configure Using PowerShell (Recommended for IT Rollout)
 
-Use `deploy\set-agent-credentials.ps1` from PowerShell to encrypt and save credentials cleanly without typing in the GUI.
+Use `deploy\set-agent-credentials.ps1` in PowerShell:
 
-### Option 1: Interactive Prompt (Current Windows User — No Admin Needed)
-Run from the `client-agent` folder:
+### Interactive Menu (Prompts Securely)
 ```powershell
 .\deploy\set-agent-credentials.ps1 -Verify
 ```
-You will be prompted for the `Client ID` and masked `Client Secret`. The encrypted file is saved to `%LOCALAPPDATA%\Zafta\client-agent\agent-credentials.dpapi`.
+Choose `[1]` Counter settings & credentials, `[2]` Settings password, or `[3]` Both.
 
-### Option 2: Pre-Provision for Any Teller Account on This PC (`LocalMachine`)
-Run in an **elevated (Administrator) PowerShell** if installed under `C:\Program Files\client-agent`:
+### One-Line Pre-Provisioning for Any User on This PC (`LocalMachine`, Admin PowerShell)
 ```powershell
-.\deploy\set-agent-credentials.ps1 -ClientId "agent_counter_1" -Scope LocalMachine -Verify
+.\deploy\set-agent-credentials.ps1 `
+  -CounterId "1" `
+  -ServerUrl "http://192.168.1.10:6600" `
+  -ClientId "agent_counter_1" `
+  -PromptSettingsPassword `
+  -Scope LocalMachine `
+  -Verify
 ```
-This encrypts credentials to the installation's `config\agent-credentials.dpapi` for all Windows user accounts on that counter PC.
 
 ---
 
-## 4. Rotating a Compromised or Expired Secret
+## 5. Rotating a Compromised or Expired Client Secret
 
 1. In **qms-front**, open **Admin → Agent Clients** (`/admin/agent-clients`) and click **تولید کلید جدید (Rotate Secret)**.
-2. Copy the newly displayed one-time `Client Secret`.
+2. Copy the new one-time `Client Secret`.
 3. On the counter PC:
-   - **GUI:** Open **تنظیمات**, paste the new secret in **کلید امنیتی جدید**, keep **Client ID**, and click **ذخیره**.
-   - **Or PowerShell:** Re-run `.\deploy\set-agent-credentials.ps1 -ClientId "<client-id>" -Verify` (and restart `client-agent` if updated externally via PowerShell).
-4. Within 5 seconds, check the main window status icons.
-
----
-
-## 5. Status Icons Quick Check
-
-| Connection Icon | Token Icon | Meaning & Action |
-| :--- | :--- | :--- |
-| Green (**Connected**) | Green (**Token Active**) | Normal operation; agent is connected and authenticated. |
-| Red (**Disconnected**) | Yellow (**Unverified**) | Server stopped/offline; agent pauses auth errors and auto-reconnects when server returns. |
-| Green (**Connected**) | Red (**No Token / Error**) | Missing or wrong `Client ID` / `Client Secret`, or blocked counter IP in QMS Admin. Open **تنظیمات** and re-enter valid credentials. |
+   - **GUI:** Open **تنظیمات** (unlock with Settings password), paste the new secret in **کلید امنیتی جدید**, and click **ذخیره** (re-authenticates automatically in <= 5 seconds).
+   - **Or PowerShell:** `.\deploy\set-agent-credentials.ps1 -ClientId "<client-id>" -Verify` (preserves existing `CounterId`/`ServerUrl`, then restart `client-agent`).
 
 ---
 
@@ -87,6 +94,7 @@ This encrypts credentials to the installation's `config\agent-credentials.dpapi`
 
 | Symptom | Cause | Fix |
 | :--- | :--- | :--- |
-| Tray alert: *"اعتبارنامه کلاینت باجه تنظیم نشده"* | No `.dpapi` vault or env vars configured on this PC yet. | Set `Client ID` + `Client Secret` via GUI **تنظیمات** or `.\deploy\set-agent-credentials.ps1`. |
-| HTTP `401` / Red token icon after copying app folder | `.dpapi` file was copied from another PC/user, or secret was rotated on server. | Windows DPAPI keys are machine/user-bound. Re-save credentials directly on this PC. |
-| GUI error when changing **Counter ID / Server URL** | App is installed under `Program Files` and operator lacks write rights to `application.yml`. | Ask IT to run `client-agent` once as Administrator for `Counter ID`/`Server URL`. Normal credential rotation (`Client Secret`) still works without Admin rights. |
+| Tray alert: *"اعتبارنامه کلاینت باجه تنظیم نشده"* | `Client ID` / `Client Secret` not yet stored in DPAPI vault. | Open **تنظیمات** or run `.\deploy\set-agent-credentials.ps1` and save credentials. |
+| HTTP `401` / Red token icon after copying app folder | `.dpapi` file was copied from another PC/user, or secret was rotated on server. | Windows DPAPI blobs cannot move across PCs; re-save settings/credentials directly on this PC. |
+| Forgotten Settings password | No backdoor password exists in code. | Run `.\deploy\set-agent-credentials.ps1 -ResetSettingsPassword` (pass `-Scope LocalMachine` if IT pre-provisioned). |
+| Settings password rejected when creating/changing | Does not meet complexity rules (8+ chars, upper, lower, digit, special, no `clientId`, no `12345`/`aaaa`). | Enter a compliant password satisfying all 4 character classes. |
