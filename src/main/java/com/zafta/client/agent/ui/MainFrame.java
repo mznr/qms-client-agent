@@ -1,8 +1,11 @@
 package com.zafta.client.agent.ui;
 
+import com.zafta.client.agent.ClientAgentApplication;
 import com.zafta.client.agent.MyGuiApp;
 import com.zafta.client.agent.config.YamlConfigService;
+import com.zafta.client.agent.services.AgentTokenService;
 import com.zafta.client.agent.services.ClientServiceRunner;
+import org.springframework.context.ConfigurableApplicationContext;
 import com.zafta.client.agent.system.ConsoleRedirect;
 import com.zafta.client.agent.system.SingleInstanceLock;
 import com.zafta.client.agent.ui.dialogs.ConfigDialog;
@@ -133,15 +136,32 @@ public class MainFrame {
                     frame,
                     yamlConfigService,
                     updated -> {
+                        if (updated.isCredentialsUpdated()) {
+                            try {
+                                ConfigurableApplicationContext ctx = ClientAgentApplication.getContext();
+                                if (ctx != null && ctx.isActive()) {
+                                    AgentTokenService tokenService = ctx.getBean(AgentTokenService.class);
+                                    tokenService.reloadCredentials(updated.getClientId(), updated.getClientSecret());
+                                }
+                            } catch (Exception ignored) {
+                                // Credentials are persisted in DPAPI vault and will load automatically on next start
+                            } finally {
+                                updated.setClientSecret(null);
+                            }
+                        }
                         AppNotifier.notify(
-                            "ذخیره",
-                            "تنظیمات ذخیره شد",
-                            TrayIcon.MessageType.INFO
-                    );
-                        DialogUtils.info(
-                                frame,
-                                "برای اعمال تنظیمات لطفاً برنامه را یکبار بسته و مجدداً اجرا نمایید."
+                                "ذخیره",
+                                updated.isCredentialsUpdated() && !updated.isYamlSettingsChanged()
+                                        ? "اعتبارنامه کلاینت با امنیت DPAPI ذخیره شد"
+                                        : "تنظیمات ذخیره شد",
+                                TrayIcon.MessageType.INFO
                         );
+                        if (updated.isYamlSettingsChanged() || !updated.isCredentialsUpdated()) {
+                            DialogUtils.info(
+                                    frame,
+                                    "برای اعمال تنظیمات لطفاً برنامه را یکبار بسته و مجدداً اجرا نمایید."
+                            );
+                        }
                     }
             ).setVisible(true);
 

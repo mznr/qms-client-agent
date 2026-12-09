@@ -158,6 +158,48 @@ public class AgentTokenService {
         }
     }
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setCredentialVaultService(
+            com.zafta.client.agent.config.AgentCredentialVaultService vaultService) {
+        if (vaultService == null) {
+            return;
+        }
+        vaultService.loadCredentials().ifPresent(creds -> {
+            tokenLock.lock();
+            try {
+                if (creds.clientId() != null && !creds.clientId().isBlank()) {
+                    authProperties.setClientId(creds.clientId().trim());
+                }
+                if (creds.clientSecret() != null && !creds.clientSecret().isBlank()) {
+                    authProperties.setClientSecret(creds.clientSecret().trim());
+                }
+            } finally {
+                tokenLock.unlock();
+            }
+        });
+    }
+
+    public void reloadCredentials(String clientId, String clientSecret) {
+        tokenLock.lock();
+        try {
+            if (clientId != null && !clientId.isBlank()) {
+                authProperties.setClientId(clientId.trim());
+            }
+            if (clientSecret != null && !clientSecret.isBlank()) {
+                authProperties.setClientSecret(clientSecret.trim());
+            }
+            this.accessToken = null;
+            this.refreshToken = null;
+            this.accessExpiresAt = Instant.EPOCH;
+            this.refreshExpiresAt = Instant.EPOCH;
+            this.authCooldownUntil = Instant.EPOCH;
+            this.lastNotifiedFailureStatus = null;
+            setAuthStatus(AppNotifier.AuthStatus.UNINITIALIZED);
+        } finally {
+            tokenLock.unlock();
+        }
+    }
+
     public void invalidateTokens() {
         invalidateIfTokenPresent();
     }

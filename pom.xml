@@ -92,6 +92,12 @@
             <artifactId>commons-codec</artifactId>
         </dependency>
 
+        <dependency>
+            <groupId>net.java.dev.jna</groupId>
+            <artifactId>jna-platform</artifactId>
+            <version>5.19.1</version>
+        </dependency>
+
     </dependencies>
 
     <build>
@@ -178,6 +184,7 @@
                                     <directory>config</directory>
                                     <excludes>
                                         <exclude>proguard/**</exclude>
+                                        <exclude>*.dpapi</exclude>
                                         <exclude>*-log.txt</exclude>
                                         <exclude>*.log</exclude>
                                         <exclude>*.bak</exclude>

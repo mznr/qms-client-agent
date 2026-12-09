@@ -18,10 +18,14 @@ import org.springframework.context.annotation.PropertySources;
 })
 public class ClientAgentApplication {
 
-    private static ConfigurableApplicationContext context;
+    private static volatile ConfigurableApplicationContext context;
 
     public static void main(String[] args) {
         RuntimeIntegrityGuard.enforceOnBootstrap();
         context = SpringApplication.run(ClientAgentApplication.class, args);
+    }
+
+    public static ConfigurableApplicationContext getContext() {
+        return context;
     }
 }

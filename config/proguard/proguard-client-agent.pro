@@ -25,9 +25,15 @@
 -keep class com.zafta.client.agent.config.pojos.** { *; }
 -keep class com.zafta.client.agent.config.ApplicationSettings { *; }
 -keep class com.zafta.client.agent.config.QmsAuthProperties { *; }
+-keep class com.zafta.client.agent.config.AgentCredentialVaultService { *; }
+-keep class com.zafta.client.agent.config.AgentCredentialVaultService$** { *; }
+-keep class com.zafta.client.agent.config.DpapiCredentialProtector { *; }
+-keep class com.zafta.client.agent.config.DpapiCredentialProtector$** { *; }
 -keep class com.zafta.client.agent.config.AgentErrorDecoder { *; }
 -keep class com.zafta.client.agent.services.AgentTokenService { *; }
 -keep class com.zafta.client.agent.system.RuntimeIntegrityGuard { *; }
+-keep class com.sun.jna.** { *; }
+-dontwarn com.sun.jna.**
 -keep class com.zafta.client.agent.ui.AppNotifier$AuthStatus { *; }
 -keep class com.zafta.client.agent.ui.AppNotifier$ConnectionStatus { *; }
 -keep class com.zafta.client.agent.interfaces.** { *; }

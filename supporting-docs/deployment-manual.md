@@ -50,8 +50,8 @@ Confirm `Status` is `Valid` and SHA-256 matches `SHA256SUMS`.
 ### Step 4 — Install `client-agent-<version>.exe`
 Run `client-agent-<version>.exe` (for example installing to `C:\Program Files\client-agent\`).
 
-### Step 5 — Configure Counter Settings (`app\config\application.yml`)
-Edit externalized `C:\Program Files\client-agent\app\config\application.yml`:
+### Step 5 — Configure Counter Settings & Protect Credentials (Windows DPAPI)
+Edit externalized `C:\Program Files\client-agent\app\config\application.yml` for non-secret counter/server properties **only** (keep `client-id` and `client-secret` blank in YAML):
 ```yaml
 server:
   port: 6601
@@ -62,10 +62,19 @@ qms:
   server:
     url: "http://<QMS_SERVER_IP>:6600"
   auth:
-    client-id: "<PROVISIONED_CLIENT_ID>"
-    client-secret: "<PROVISIONED_CLIENT_SECRET>"
+    client-id: "${QMS_AGENT_CLIENT_ID:}"
+    client-secret: "${QMS_AGENT_CLIENT_SECRET:}"
 ```
 Configure display/serial/COM port parameters as needed for the counter hardware.
+
+Then provision the encrypted DPAPI credential vault (`agent-credentials.dpapi`) using **either**:
+- **IT Rollout Script (Machine-wide in elevated PowerShell):**
+  ```powershell
+  .\deploy\set-agent-credentials.ps1 -ClientId "<PROVISIONED_CLIENT_ID>" -Scope LocalMachine -TargetPath "C:\Program Files\client-agent\app\config\agent-credentials.dpapi" -Verify
+  ```
+- **Or Counter Operator GUI (No Admin Needed):** Launch `client-agent.exe`, open **تنظیمات**, enter `Client ID` + masked `Client Secret`, and save (`%LOCALAPPDATA%\Zafta\client-agent\agent-credentials.dpapi`).
+
+See [`agent-configuration-manual.md`](./agent-configuration-manual.md) for simple step-by-step setup and secret rotation instructions.
 
 ### Step 6 — Workstation Permissions & Launch
 - Ensure standard teller Windows accounts have **Read & Execute** (not Modify/Write) under `C:\Program Files\client-agent\` so hardened binaries and `.cfg` flags cannot be modified.
@@ -78,5 +87,6 @@ Configure display/serial/COM port parameters as needed for the counter hardware.
 ---
 
 ## Further Reference
+- Counter PC Configuration & Secret Rotation Guide: [`agent-configuration-manual.md`](./agent-configuration-manual.md)
 - Full security, WDAC/AV allowlist, and ReTrace notes: [`hardened-build-and-release-manual.md`](./hardened-build-and-release-manual.md)
 - Detailed RBAC/Agent provisioning reference: `QueueManagement/supporting-docs/rbac-jwt-ssp-security-operations-guide.md`

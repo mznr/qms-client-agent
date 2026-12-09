@@ -11,4 +11,8 @@ public class ApplicationSettings {
     private String port;
     private String counterId;
     private String serverUrl;
+    private String clientId;
+    private String clientSecret;
+    private boolean credentialsUpdated;
+    private boolean yamlSettingsChanged;
 }
