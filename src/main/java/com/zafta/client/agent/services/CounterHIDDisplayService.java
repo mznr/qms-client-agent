@@ -1,6 +1,7 @@
 package com.zafta.client.agent.services;
 
 import tools.jackson.databind.ObjectMapper;
+import com.zafta.client.agent.config.AgentRuntimeSettingsService;
 import com.zafta.client.agent.feign.QMSClient;
 import com.zafta.client.agent.mappers.GenericMapper;
 import com.zafta.client.agent.models.CounterDotMatrixDisplayConfig;
@@ -20,6 +21,7 @@ import org.hid4java.*;
 import org.hid4java.event.HidServicesEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
@@ -41,8 +43,21 @@ public class CounterHIDDisplayService implements HidServicesListener {
     private final QMSClient qmsClient;
     private final ObjectMapper objectMapper;
 
-    @Value("${zafta.counter.id}")
-    private int counterId;
+    // Runtime counterId injected via AgentRuntimeSettingsService (hot-reloadable)
+    private volatile int counterId = 1;
+
+    @Autowired(required = false)
+    public void setRuntimeSettingsService(AgentRuntimeSettingsService runtimeSettingsService) {
+        if (runtimeSettingsService != null && runtimeSettingsService.getCounterId() > 0) {
+            this.counterId = runtimeSettingsService.getCounterId();
+        }
+    }
+
+    public void updateCounterId(int newCounterId) {
+        if (newCounterId > 0) {
+            this.counterId = newCounterId;
+        }
+    }
 
     @Value("${zafta.counter.displayId}")
     private int newDisplayId;

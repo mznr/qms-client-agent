@@ -3,20 +3,17 @@ package com.zafta.client.agent.services;
 import com.zafta.client.agent.config.AgentErrorDecoder;
 import com.zafta.client.agent.config.FeignConfig;
 import com.zafta.client.agent.config.QmsAuthProperties;
-import com.zafta.client.agent.config.YamlConfigService;
 import com.zafta.client.agent.ui.AppNotifier;
 import feign.Request;
 import feign.RequestInterceptor;
 import feign.RequestTemplate;
 import feign.Response;
 import feign.RetryableException;
+import feign.Target;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -30,32 +27,29 @@ import static org.assertj.core.api.Assertions.assertThat;
 class AgentAuthAndFeignInterceptorTest {
 
     @Test
-    void acquiresCachesRefreshesAndRecoversAgentTokensWithoutExternalNetwork(@TempDir Path tempDir) throws Exception {
-        // Verify read-only YamlConfigService loads defaults cleanly without mutating YAML on disk
-        Path yamlFile = tempDir.resolve("application.yml");
-        Files.writeString(yamlFile, """
-                server:
-                  port: 6601
-                zafta:
-                  counter:
-                    id: "1"
-                    currentDisplayId: "1"
-                    displayId: "1"
-                qms:
-                  server:
-                    url: "http://localhost:6600"
-                  auth:
-                    client-id: ""
-                    client-secret: ""
-                info:
-                  app:
-                    name: "QMS Client Agent"
-                    version: "1.3.4"
-                    description: "Zafta QMS Client"
-                """);
-        YamlConfigService yamlService = new YamlConfigService(yamlFile.toFile());
-        assertThat(yamlService.load().getCounterId()).isEqualTo("1");
-        assertThat(yamlService.load().getServerUrl()).isEqualTo("http://localhost:6600");
+    void dynamicFeignTargetRewritesBaseUrlWithoutRestart() {
+        QmsAuthProperties urlProps = new QmsAuthProperties();
+        urlProps.setClientId("agent_1");
+        urlProps.setClientSecret("secret_1");
+        AgentTokenService dynamicTokenService = new AgentTokenService(urlProps, "http://localhost:6600");
+        RequestInterceptor dynamicInterceptor = new FeignConfig().requestInterceptor(dynamicTokenService);
+
+        RequestTemplate initialTemplate = new RequestTemplate();
+        initialTemplate.feignTarget(new Target.HardCodedTarget<>(Object.class, "QMS-SERVICE", "http://localhost:6600/api/v1"));
+        initialTemplate.uri("/qms/application/health");
+        dynamicInterceptor.apply(initialTemplate);
+        assertThat(initialTemplate.url()).isEqualTo("http://localhost:6600/api/v1/qms/application/health");
+
+        dynamicTokenService.reloadConfiguration("http://10.88.77.66:6600", "agent_1", "secret_1");
+        RequestTemplate rotatedTemplate = new RequestTemplate();
+        rotatedTemplate.feignTarget(new Target.HardCodedTarget<>(Object.class, "QMS-SERVICE", "http://localhost:6600/api/v1"));
+        rotatedTemplate.uri("/qms/application/health");
+        dynamicInterceptor.apply(rotatedTemplate);
+        assertThat(rotatedTemplate.url()).isEqualTo("http://10.88.77.66:6600/api/v1/qms/application/health");
+    }
+
+    @Test
+    void acquiresCachesRefreshesAndRecoversAgentTokensWithoutExternalNetwork() throws Exception {
 
         // Spin up minimal real JDK HttpServer or mock HttpClient
         AtomicInteger tokenCalls = new AtomicInteger(0);

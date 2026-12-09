@@ -52,8 +52,7 @@ Because all GUI changes save to `%LOCALAPPDATA%\Zafta\client-agent\`, standard t
    - **شناسه کلاینت (Client ID):** Agent ID from QMS Admin (**Admin → Agent Clients**, e.g. `agent_counter_1`).
    - **کلید امنیتی جدید (Client Secret):** Paste the one-time secret copied from QMS Admin *(if the green DPAPI status confirms a secret is already saved, leave this blank to keep it)*.
 3. Click **ذخیره (Save)** and confirm.
-   - If you changed **Counter ID** or **Server URL**, close and reopen `client-agent` when prompted so the server connection rebinds.
-   - If you only rotated **Client ID / Client Secret**, the agent re-authenticates **automatically within 5 seconds** with no restart required.
+   - **All 4 settings (`Counter ID`, `Server URL`, `Client ID`, `Client Secret`) apply immediately at runtime** — **no restart is required**. Within a few seconds, check the connection and token status icons.
 
 ---
 

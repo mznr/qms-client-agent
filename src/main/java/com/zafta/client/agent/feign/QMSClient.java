@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 @Component
 @FeignClient(
-        url = "${qms.server.url}",
+        url = "${qms.server.url:http://localhost:6600}",
         name = "QMS-SERVICE",
         path = "/api/v1"
         // configuration = FeignResponseDecoderConfig.class

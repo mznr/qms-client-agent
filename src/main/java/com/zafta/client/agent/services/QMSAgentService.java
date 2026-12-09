@@ -7,6 +7,7 @@ import com.github.kwhat.jnativehook.dispatcher.VoidDispatchService;
 import com.github.kwhat.jnativehook.keyboard.NativeKeyEvent;
 import com.github.kwhat.jnativehook.keyboard.NativeKeyListener;
 import com.zafta.client.agent.MyGuiApp;
+import com.zafta.client.agent.config.AgentRuntimeSettingsService;
 import com.zafta.client.agent.feign.QMSClient;
 import com.zafta.client.agent.interfaces.StatusCodes;
 import com.zafta.client.agent.models.*;
@@ -19,6 +20,7 @@ import feign.RetryableException;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
@@ -47,8 +49,7 @@ public class QMSAgentService implements NativeKeyListener, StatusCodes {
     private final ObjectMapper objectMapper;
     private final AgentTokenService agentTokenService;
 
-    @Value("${zafta.counter.id}")
-    private int counterId;
+    private volatile int counterId = 1;
 
     @Value("${info.app.version}")
     private String appVersion;
@@ -92,6 +93,29 @@ public class QMSAgentService implements NativeKeyListener, StatusCodes {
     private int consecutiveConnectivityFailures = 0;
     private Instant lastSuccessfulContactAt = Instant.EPOCH;
     private final Object connectionLock = new Object();
+    private volatile ScheduledExecutorService heartbeatExecutor;
+
+    @Autowired(required = false)
+    public void setRuntimeSettingsService(AgentRuntimeSettingsService runtimeSettingsService) {
+        if (runtimeSettingsService != null && runtimeSettingsService.getCounterId() > 0) {
+            this.counterId = runtimeSettingsService.getCounterId();
+        }
+    }
+
+    public void reloadRuntimeConfiguration(int newCounterId, boolean resetConnectivityState) {
+        if (newCounterId > 0) {
+            this.counterId = newCounterId;
+        }
+        if (resetConnectivityState) {
+            synchronized (connectionLock) {
+                this.consecutiveConnectivityFailures = 0;
+            }
+        }
+        ScheduledExecutorService exec = this.heartbeatExecutor;
+        if (exec != null && !exec.isShutdown()) {
+            exec.execute(this::sendHeartbeat);
+        }
+    }
 
     void setClockForTesting(Clock clock) {
         this.clock = clock != null ? clock : Clock.systemUTC();
@@ -114,6 +138,7 @@ public class QMSAgentService implements NativeKeyListener, StatusCodes {
 
     public void startHeartbeat() {
         ScheduledExecutorService executorService = Executors.newSingleThreadScheduledExecutor();
+        this.heartbeatExecutor = executorService;
         // Schedule the heartbeat task to run every 10 seconds (adjust as needed)
         executorService.scheduleAtFixedRate(this::sendHeartbeat, 0, 5, TimeUnit.SECONDS);
     }

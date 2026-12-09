@@ -3,10 +3,13 @@ package com.zafta.client.agent.ui;
 import com.zafta.client.agent.ClientAgentApplication;
 import com.zafta.client.agent.MyGuiApp;
 import com.zafta.client.agent.config.AgentCredentialVaultService;
+import com.zafta.client.agent.config.AgentRuntimeSettingsService;
+import com.zafta.client.agent.config.FallbackYamlConfigReader;
 import com.zafta.client.agent.config.SettingsPasswordVaultService;
-import com.zafta.client.agent.config.YamlConfigService;
 import com.zafta.client.agent.services.AgentTokenService;
 import com.zafta.client.agent.services.ClientServiceRunner;
+import com.zafta.client.agent.services.CounterHIDDisplayService;
+import com.zafta.client.agent.services.QMSAgentService;
 import com.zafta.client.agent.system.ConsoleRedirect;
 import com.zafta.client.agent.system.SingleInstanceLock;
 import com.zafta.client.agent.ui.dialogs.ConfigDialog;
@@ -118,7 +121,7 @@ public class MainFrame {
         });
 
 
-        YamlConfigService yamlConfigService = new YamlConfigService();
+        FallbackYamlConfigReader fallbackConfigReader = new FallbackYamlConfigReader();
 
         settingsPasswordBtn.addActionListener(e -> {
             configBtn.setEnabled(false);
@@ -183,33 +186,53 @@ public class MainFrame {
 
             new ConfigDialog(
                     frame,
-                    yamlConfigService,
+                    fallbackConfigReader,
                     credentialVaultService,
                     updated -> {
-                        if (updated.isCredentialsUpdated()) {
-                            try {
-                                ConfigurableApplicationContext ctx = ClientAgentApplication.getContext();
-                                if (ctx != null && ctx.isActive()) {
-                                    AgentTokenService tokenService = ctx.getBean(AgentTokenService.class);
-                                    tokenService.reloadCredentials(updated.getClientId(), updated.getClientSecret());
+                        boolean liveReloadApplied = false;
+                        try {
+                            ConfigurableApplicationContext ctx = ClientAgentApplication.getContext();
+                            if (ctx != null && ctx.isActive()) {
+                                int newCounterId = Integer.parseInt(updated.getCounterId());
+                                ctx.getBean(AgentRuntimeSettingsService.class).applyRuntimeUpdate(
+                                        newCounterId,
+                                        updated.getServerUrl(),
+                                        updated.getClientId(),
+                                        updated.getClientSecret()
+                                );
+                                if (updated.isCounterIdChanged()) {
+                                    ctx.getBean(CounterHIDDisplayService.class).updateCounterId(newCounterId);
                                 }
-                            } catch (Exception ignored) {
-                                // Credentials are persisted in DPAPI vault and will load automatically on next start
-                            } finally {
-                                updated.setClientSecret(null);
+                                if (updated.isServerUrlChanged() || updated.isCredentialsUpdated()) {
+                                    ctx.getBean(AgentTokenService.class).reloadConfiguration(
+                                            updated.isServerUrlChanged() ? updated.getServerUrl() : null,
+                                            updated.getClientId(),
+                                            updated.getClientSecret()
+                                    );
+                                }
+                                ctx.getBean(QMSAgentService.class).reloadRuntimeConfiguration(
+                                        newCounterId,
+                                        updated.isCounterIdChanged() || updated.isServerUrlChanged()
+                                );
+                                liveReloadApplied = true;
                             }
+                        } catch (Exception ignored) {
+                            // Credentials/settings are already persisted in DPAPI vault for next boot.
+                        } finally {
+                            updated.setClientSecret(null);
                         }
+
                         AppNotifier.notify(
                                 "ذخیره",
-                                !updated.isYamlSettingsChanged()
-                                        ? "تنظیمات و اعتبارنامه با امنیت DPAPI ذخیره شد"
+                                liveReloadApplied
+                                        ? "تنظیمات و اعتبارنامه با امنیت DPAPI ذخیره و به صورت زنده اعمال شد"
                                         : "تنظیمات با امنیت DPAPI ذخیره شد",
                                 TrayIcon.MessageType.INFO
                         );
-                        if (updated.isYamlSettingsChanged()) {
+                        if (!liveReloadApplied && (updated.isCounterIdChanged() || updated.isServerUrlChanged())) {
                             DialogUtils.info(
                                     frame,
-                                    "برای اعمال تغییر شناسه باجه یا آدرس سرور، لطفاً برنامه را یکبار بسته و مجدداً اجرا نمایید."
+                                    "تنظیمات ذخیره شد. برای اعمال کامل، برنامه را یکبار بسته و مجدداً اجرا نمایید."
                             );
                         }
                     }

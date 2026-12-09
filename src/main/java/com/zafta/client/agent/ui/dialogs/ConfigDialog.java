@@ -2,7 +2,7 @@ package com.zafta.client.agent.ui.dialogs;
 
 import com.zafta.client.agent.config.AgentCredentialVaultService;
 import com.zafta.client.agent.config.ApplicationSettings;
-import com.zafta.client.agent.config.YamlConfigService;
+import com.zafta.client.agent.config.FallbackYamlConfigReader;
 
 import javax.swing.*;
 import java.awt.*;
@@ -19,7 +19,7 @@ public class ConfigDialog extends JDialog {
     private final JPasswordField clientSecretField = new JPasswordField();
     private final JLabel secretStatusLabel = new JLabel();
 
-    private final YamlConfigService configService;
+    private final FallbackYamlConfigReader configReader;
     private final AgentCredentialVaultService vaultService;
     private final Consumer<ApplicationSettings> onSave;
     private String initialCounterId = "";
@@ -29,20 +29,20 @@ public class ConfigDialog extends JDialog {
 
     public ConfigDialog(
             JFrame parent,
-            YamlConfigService configService,
+            FallbackYamlConfigReader configReader,
             Consumer<ApplicationSettings> onSave
     ) {
-        this(parent, configService, new AgentCredentialVaultService(), onSave);
+        this(parent, configReader, new AgentCredentialVaultService(), onSave);
     }
 
     public ConfigDialog(
             JFrame parent,
-            YamlConfigService configService,
+            FallbackYamlConfigReader configReader,
             AgentCredentialVaultService vaultService,
             Consumer<ApplicationSettings> onSave
     ) {
         super(parent, "تنظیمات سامانه", true);
-        this.configService = configService;
+        this.configReader = configReader;
         this.vaultService = vaultService;
         this.onSave = onSave;
 
@@ -121,7 +121,7 @@ public class ConfigDialog extends JDialog {
     }
 
     private void loadConfig() {
-        ApplicationSettings fallbackSettings = configService.load();
+        ApplicationSettings fallbackSettings = configReader != null ? configReader.load() : null;
         String fallbackCounterId = fallbackSettings != null && fallbackSettings.getCounterId() != null
                 ? fallbackSettings.getCounterId().trim()
                 : "1";
@@ -177,6 +177,15 @@ public class ConfigDialog extends JDialog {
             DialogUtils.error(this, "شناسه باجه و آدرس سرور الزامی هستند");
             return;
         }
+        try {
+            if (Integer.parseInt(counterId) <= 0) {
+                DialogUtils.error(this, "شناسه باجه باید یک عدد صحیح مثبت باشد");
+                return;
+            }
+        } catch (NumberFormatException ex) {
+            DialogUtils.error(this, "شناسه باجه باید یک عدد صحیح مثبت باشد");
+            return;
+        }
 
         boolean credentialsChanged = !clientId.equals(initialClientId) || !newSecret.isEmpty();
         if (!newSecret.isEmpty() && clientId.isEmpty()) {
@@ -191,8 +200,8 @@ public class ConfigDialog extends JDialog {
         int port = extractPort(this.initialServerUrl);
         String cleanHost = serverHost.replaceFirst("^https?://", "");
         String fullUrl = "http://" + cleanHost + ":" + port;
-        boolean counterOrUrlChanged = !counterId.equals(this.initialCounterId)
-                || !fullUrl.equals(this.initialServerUrl);
+        boolean counterIdChanged = !counterId.equals(this.initialCounterId);
+        boolean serverUrlChanged = !fullUrl.equals(this.initialServerUrl);
 
         boolean confirmed = DialogUtils.confirm(
                 this,
@@ -224,7 +233,8 @@ public class ConfigDialog extends JDialog {
         updated.setClientId(saved.clientId());
         updated.setClientSecret(saved.clientSecret());
         updated.setCredentialsUpdated(credentialsChanged && !saved.clientId().isBlank());
-        updated.setYamlSettingsChanged(counterOrUrlChanged);
+        updated.setCounterIdChanged(counterIdChanged);
+        updated.setServerUrlChanged(serverUrlChanged);
 
         if (onSave != null) {
             onSave.accept(updated);

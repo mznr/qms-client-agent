@@ -6,14 +6,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
-import org.springframework.core.env.MapPropertySource;
-import org.springframework.core.env.StandardEnvironment;
+import org.springframework.mock.env.MockEnvironment;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 
@@ -55,20 +53,28 @@ class AgentCredentialVaultServiceTest {
         assertThat(loaded.get().clientSecret()).isEqualTo(secret);
         assertThat(loaded.get().scope()).isEqualTo(DpapiCredentialProtector.Scope.CURRENT_USER);
 
-        // Verify DpapiVaultEnvironmentLoader overrides fallback YAML defaults at highest Environment precedence
-        StandardEnvironment env = new StandardEnvironment();
-        env.getPropertySources().addLast(new MapPropertySource("yamlFallback", Map.of(
-                "zafta.counter.id", "1",
-                "qms.server.url", "http://localhost:6600",
-                "qms.auth.client-id", "",
-                "qms.auth.client-secret", ""
-        )));
-        DpapiVaultEnvironmentLoader.applyVaultProperties(env, service);
+        // Verify AgentRuntimeSettingsService resolves DPAPI > Environment > FallbackYamlConfigReader cleanly
+        MockEnvironment env = new MockEnvironment()
+                .withProperty("zafta.counter.id", "99")
+                .withProperty("qms.server.url", "http://fallback-env:6600");
+        QmsAuthProperties authProperties = new QmsAuthProperties();
+        AgentRuntimeSettingsService runtimeSettings = new AgentRuntimeSettingsService(
+                service,
+                new FallbackYamlConfigReader(),
+                authProperties,
+                env
+        );
 
-        assertThat(env.getProperty("zafta.counter.id")).isEqualTo("7");
-        assertThat(env.getProperty("qms.server.url")).isEqualTo("http://10.20.30.40:6600");
-        assertThat(env.getProperty("qms.auth.client-id")).isEqualTo("agent_counter_7");
-        assertThat(env.getProperty("qms.auth.client-secret")).isEqualTo(secret);
+        assertThat(runtimeSettings.getCounterId()).isEqualTo(7);
+        assertThat(runtimeSettings.getServerUrl()).isEqualTo("http://10.20.30.40:6600");
+        assertThat(authProperties.getClientId()).isEqualTo("agent_counter_7");
+        assertThat(authProperties.getClientSecret()).isEqualTo(secret);
+
+        runtimeSettings.applyRuntimeUpdate(12, "http://10.20.30.55:6600", "agent_counter_12", "rotated-live-secret");
+        assertThat(runtimeSettings.getCounterId()).isEqualTo(12);
+        assertThat(runtimeSettings.getServerUrl()).isEqualTo("http://10.20.30.55:6600");
+        assertThat(authProperties.getClientId()).isEqualTo("agent_counter_12");
+        assertThat(authProperties.getClientSecret()).isEqualTo("rotated-live-secret");
 
         // LocalMachine scope test
         Path lmVault = tempDir.resolve("lm").resolve("agent-credentials.dpapi");

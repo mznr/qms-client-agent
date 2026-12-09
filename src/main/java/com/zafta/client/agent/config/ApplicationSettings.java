@@ -14,5 +14,6 @@ public class ApplicationSettings {
     private String clientId;
     private String clientSecret;
     private boolean credentialsUpdated;
-    private boolean yamlSettingsChanged;
+    private boolean counterIdChanged;
+    private boolean serverUrlChanged;
 }

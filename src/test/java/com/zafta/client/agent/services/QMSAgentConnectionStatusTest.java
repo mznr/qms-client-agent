@@ -310,6 +310,28 @@ class QMSAgentConnectionStatusTest {
         return new AgentTokenService(props, "http://localhost:6600", mockHttp, JsonMapper.builder().build());
     }
 
+    @Test
+    void reloadRuntimeConfigurationUpdatesCounterIdForSubsequentHeartbeatsWithoutRestart() throws Exception {
+        AgentTokenService tokenService = mockAuthenticatedTokenService();
+        QMSClient qmsClient = mock(QMSClient.class);
+        CounterHIDDisplayService hidService = mock(CounterHIDDisplayService.class);
+        QMSAgentService agentService = new QMSAgentService(hidService, qmsClient, new ObjectMapper(), tokenService);
+        ReflectionTestUtils.setField(agentService, "counterId", 1);
+
+        ResponseMessage ok = new ResponseMessage();
+        ok.setSucceed(true);
+        ok.setStatusCode(1000);
+        when(qmsClient.updateHeartbeat(1)).thenReturn(ok);
+        when(qmsClient.updateHeartbeat(9)).thenReturn(ok);
+
+        agentService.sendHeartbeat();
+        verify(qmsClient).updateHeartbeat(1);
+
+        agentService.reloadRuntimeConfiguration(9, true);
+        agentService.sendHeartbeat();
+        verify(qmsClient).updateHeartbeat(9);
+    }
+
     private static final class MutableClock extends Clock {
         private final AtomicReference<Instant> current;
 

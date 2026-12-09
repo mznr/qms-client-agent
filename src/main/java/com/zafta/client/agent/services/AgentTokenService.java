@@ -1,11 +1,11 @@
 package com.zafta.client.agent.services;
 
+import com.zafta.client.agent.config.AgentRuntimeSettingsService;
 import com.zafta.client.agent.config.QmsAuthProperties;
 import com.zafta.client.agent.ui.AppNotifier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -31,7 +31,7 @@ public class AgentTokenService {
     private static final Logger LOGGER = LoggerFactory.getLogger(AgentTokenService.class);
 
     private final QmsAuthProperties authProperties;
-    private final String serverBaseUrl;
+    private volatile String serverBaseUrl;
     private final JsonMapper jsonMapper;
     private final HttpClient httpClient;
     private final ReentrantLock tokenLock = new ReentrantLock();
@@ -47,7 +47,18 @@ public class AgentTokenService {
     @Autowired
     public AgentTokenService(
             QmsAuthProperties authProperties,
-            @Value("${qms.server.url:http://localhost:6600}") String serverBaseUrl) {
+            AgentRuntimeSettingsService runtimeSettingsService) {
+        this(
+                authProperties,
+                runtimeSettingsService != null ? runtimeSettingsService.getServerUrl() : "http://localhost:6600",
+                HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build(),
+                JsonMapper.builder().build()
+        );
+    }
+
+    public AgentTokenService(
+            QmsAuthProperties authProperties,
+            String serverBaseUrl) {
         this(
                 authProperties,
                 serverBaseUrl,
@@ -179,9 +190,20 @@ public class AgentTokenService {
         });
     }
 
+    public String getServerBaseUrl() {
+        return serverBaseUrl;
+    }
+
     public void reloadCredentials(String clientId, String clientSecret) {
+        reloadConfiguration(null, clientId, clientSecret);
+    }
+
+    public void reloadConfiguration(String newServerUrl, String clientId, String clientSecret) {
         tokenLock.lock();
         try {
+            if (newServerUrl != null && !newServerUrl.isBlank()) {
+                this.serverBaseUrl = normalizeBaseUrl(newServerUrl);
+            }
             if (clientId != null && !clientId.isBlank()) {
                 authProperties.setClientId(clientId.trim());
             }
