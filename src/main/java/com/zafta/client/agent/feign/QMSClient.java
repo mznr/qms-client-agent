@@ -1,5 +1,6 @@
 package com.zafta.client.agent.feign;
 
+import com.zafta.client.agent.models.CounterHidDisplayAckRequest;
 import com.zafta.client.agent.models.InvocationRequest_new;
 import com.zafta.client.agent.models.ResponseMessage;
 import com.zafta.client.agent.models.counter.CounterUpdateRequest;
@@ -30,6 +31,14 @@ public interface QMSClient {
 
     @GetMapping("/display-configs/get/dot-matrix-Config")
     ResponseMessage getDotMatrixDisplayConfiguration();
+
+    @GetMapping("/display-configs/hid-counter/{counterId}")
+    ResponseMessage getCounterHidDisplayConfig(@PathVariable(value = "counterId") int counterId);
+
+    @PostMapping("/display-configs/hid-counter/{counterId}/ack")
+    ResponseMessage acknowledgeCounterHidDisplayConfig(
+            @PathVariable(value = "counterId") int counterId,
+            @RequestBody CounterHidDisplayAckRequest ack);
 
     @GetMapping("/counters/getCounter/{counterId}")
     ResponseMessage getCounter(@PathVariable(value="counterId") int counterId);

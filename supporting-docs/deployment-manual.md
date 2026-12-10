@@ -51,16 +51,12 @@ Confirm `Status` is `Valid` and SHA-256 matches `SHA256SUMS`.
 Run `client-agent-<version>.exe` (for example installing to `C:\Program Files\client-agent\`).
 
 ### Step 5 — Configure Counter Settings, Credentials & Settings Password (Windows DPAPI)
-Keep `C:\Program Files\client-agent\app\config\application.yml` strictly **read-only** containing only non-secret host/hardware properties (`server.port`, `zafta.counter.displayId`, `zafta.counter.currentDisplayId`). `zafta.counter.id`, `qms.server.url`, `qms.auth.*`, and `info.app.*` have been removed from `application.yml`:
+Keep `C:\Program Files\client-agent\app\config\application.yml` strictly **read-only** containing only `server.port: 6601`. `zafta.counter.id`, `zafta.counter.displayId`, `zafta.counter.currentDisplayId`, `qms.server.url`, `qms.auth.*`, and `info.app.*` have all been removed from `application.yml` (`DOT_MATRIX_HID` welcome text, on-duration, and internal display IDs are now managed per counter in QMS and synced dynamically to `client-agent` over USB HID):
 ```yaml
 server:
   port: 6601
-zafta:
-  counter:
-    currentDisplayId: "1"
-    displayId: "1"
 ```
-Configure display/serial/COM port parameters as needed for the counter hardware.
+Attach any USB/serial counter display hardware before counter operations. For `DOT_MATRIX_HID` displays, configure welcome text, on-duration, test numbers, and internal display ID changes/rollbacks centrally from **QMS -> پیکربندی -> نمایشگر مرکزی** (or trigger manual sync via `Alt + Arrow Up`).
 
 Then provision the DPAPI vaults (`agent-credentials.dpapi` and `settings-auth.dpapi`) using **either**:
 - **IT Rollout Script (Machine-wide in elevated PowerShell):**

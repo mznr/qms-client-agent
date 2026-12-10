@@ -1,6 +1,2 @@
 server:
   port: 6601
-zafta:
-  counter:
-    currentDisplayId: "1"
-    displayId: "1"

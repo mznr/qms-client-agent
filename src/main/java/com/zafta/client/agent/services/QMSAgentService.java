@@ -152,8 +152,17 @@ public class QMSAgentService implements NativeKeyListener, StatusCodes {
 
     private void sendAuthenticatedHeartbeat() {
         try {
-            qmsClient.updateHeartbeat(counterId);
+            ResponseMessage heartbeatResponse = qmsClient.updateHeartbeat(counterId);
             markServerConnected();
+            if (heartbeatResponse != null
+                    && heartbeatResponse.isSucceed()
+                    && heartbeatResponse.getPayload() != null) {
+                CounterHeartbeatSyncPayload syncPayload = objectMapper.convertValue(
+                        heartbeatResponse.getPayload(),
+                        CounterHeartbeatSyncPayload.class
+                );
+                hidLedCounterDisplayService.handleHeartbeatSync(syncPayload);
+            }
         } catch (FeignException ex) {
             if (!isConnectivityFailure(ex)) {
                 if (ex.status() == 401 || ex.status() == 403) {
@@ -453,7 +462,9 @@ public class QMSAgentService implements NativeKeyListener, StatusCodes {
             try {
                 if(hidLedCounterDisplayService.applyDefaultSettingsOnCounterHIDDotMatrixDisplay()){
                     markServerConnected();
-                    showNotification( "تنظیمات پیش فرض بر روی نمایشگر باجه اعمال شد",TrayIcon.MessageType.INFO);
+                    showNotification( "تنظیمات نمایشگر باجه با موفقیت اعمال شد",TrayIcon.MessageType.INFO);
+                } else {
+                    showNotification( "عدم اتصال نمایشگر HID یا عدم امکان اعمال تنظیمات",TrayIcon.MessageType.WARNING);
                 }
             } catch (Exception ex) {
                 handleShortcutException(ex);
