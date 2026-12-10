@@ -245,7 +245,7 @@ public class AgentCredentialVaultService {
         try {
             String rawContent = Files.readString(path, StandardCharsets.UTF_8).trim();
             if (rawContent.isEmpty()) {
-                LOGGER.warn("Ignoring empty {} file at {}", sourceLabel, path.toAbsolutePath());
+                LOGGER.warn("Ignoring empty {}", sourceLabel);
                 return Optional.empty();
             }
 
@@ -255,7 +255,7 @@ public class AgentCredentialVaultService {
                 JsonNode envelope = objectMapper.readTree(rawContent);
                 String format = envelope.path("format").asString("");
                 if (!VAULT_FORMAT.equalsIgnoreCase(format)) {
-                    LOGGER.warn("Unsupported vault format '{}' in {}", format, path.toAbsolutePath());
+                    LOGGER.warn("Unsupported vault format '{}' in {}", format, sourceLabel);
                     return Optional.empty();
                 }
                 cipherBase64 = envelope.path("data").asString("");
@@ -270,7 +270,7 @@ public class AgentCredentialVaultService {
             }
 
             if (cipherBase64.isBlank()) {
-                LOGGER.warn("Vault file at {} contains no encrypted payload", path.toAbsolutePath());
+                LOGGER.warn("DPAPI vault ({}) contains no encrypted payload", sourceLabel);
                 return Optional.empty();
             }
 
@@ -282,12 +282,12 @@ public class AgentCredentialVaultService {
             String clientSecret = payload.path("clientSecret").asString("").trim();
 
             if (counterId.isEmpty() && serverUrl.isEmpty() && clientId.isEmpty() && clientSecret.isEmpty()) {
-                LOGGER.warn("DPAPI vault at {} decrypted cleanly but has no configured fields", path.toAbsolutePath());
+                LOGGER.warn("DPAPI vault ({}) decrypted cleanly but has no configured fields", sourceLabel);
                 return Optional.empty();
             }
 
-            LOGGER.info("Loaded DPAPI vault configuration (counterId='{}', clientId='{}') from {} ({})",
-                    counterId, clientId, sourceLabel, path.toAbsolutePath());
+            LOGGER.info("Loaded DPAPI configuration (counterId='{}', clientId='{}') from {}",
+                    counterId, clientId, sourceLabel);
             return Optional.of(new LoadedCredentials(
                     counterId,
                     serverUrl,
@@ -297,7 +297,7 @@ public class AgentCredentialVaultService {
                     scope
             ));
         } catch (Exception ex) {
-            LOGGER.warn("Could not read DPAPI vault at {}: {}", path.toAbsolutePath(), ex.getMessage());
+            LOGGER.warn("Could not read {}: {}", sourceLabel, ex.getMessage());
             return Optional.empty();
         }
     }
@@ -359,10 +359,9 @@ public class AgentCredentialVaultService {
                 Files.deleteIfExists(tempFile);
             }
 
-            LOGGER.info("Saved DPAPI vault ({}, counterId='{}', clientId='{}') to {}",
-                    effectiveScope.getLabel(), counterId, clientId, absTarget);
+            LOGGER.info("Saved DPAPI configuration ({}) successfully", effectiveScope.getLabel());
         } catch (IOException ex) {
-            throw new IllegalStateException("Failed to write DPAPI credential vault to " + targetPath.toAbsolutePath(), ex);
+            throw new IllegalStateException("Failed to write DPAPI configuration vault (" + VAULT_FILE_NAME + ")", ex);
         }
     }
 

@@ -177,8 +177,7 @@ public class SettingsPasswordVaultService {
             String envelopeJson = objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(envelope);
 
             writeAtomically(targetPath, envelopeJson);
-            LOGGER.info("Saved DPAPI settings password hash ({}) to {}",
-                    effectiveScope.getLabel(), targetPath.toAbsolutePath());
+            LOGGER.info("Saved DPAPI settings password ({}) successfully", effectiveScope.getLabel());
         } finally {
             Arrays.fill(salt, (byte) 0);
             if (derived != null) {
@@ -234,7 +233,7 @@ public class SettingsPasswordVaultService {
             if (rawContent.startsWith("{")) {
                 JsonNode envelope = objectMapper.readTree(rawContent);
                 if (!VAULT_FORMAT.equalsIgnoreCase(envelope.path("format").asString(""))) {
-                    LOGGER.warn("Unsupported format in {}", path.toAbsolutePath());
+                    LOGGER.warn("Unsupported format in {}", sourceLabel);
                     return Optional.empty();
                 }
                 cipherBase64 = envelope.path("data").asString("");
@@ -247,7 +246,7 @@ public class SettingsPasswordVaultService {
             String decryptedJson = protector.unprotectFromBase64(cipherBase64);
             JsonNode payload = objectMapper.readTree(decryptedJson);
             if (!RECORD_TYPE.equals(payload.path("type").asString(""))) {
-                LOGGER.warn("Unexpected payload type in {}", path.toAbsolutePath());
+                LOGGER.warn("Unexpected payload type in {}", sourceLabel);
                 return Optional.empty();
             }
             int iterations = payload.path("iterations").asInt(0);
@@ -256,10 +255,10 @@ public class SettingsPasswordVaultService {
             if (iterations < 10_000 || saltB64.isBlank() || hashB64.isBlank()) {
                 return Optional.empty();
             }
-            LOGGER.debug("Loaded DPAPI settings password metadata from {} ({})", sourceLabel, path.toAbsolutePath());
+            LOGGER.debug("Loaded DPAPI settings password metadata from {}", sourceLabel);
             return Optional.of(new StoredPasswordRecord(iterations, saltB64, hashB64));
         } catch (Exception ex) {
-            LOGGER.warn("Could not read settings password vault at {}: {}", path.toAbsolutePath(), ex.getMessage());
+            LOGGER.warn("Could not read {}: {}", sourceLabel, ex.getMessage());
             return Optional.empty();
         }
     }

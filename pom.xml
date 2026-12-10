@@ -265,6 +265,9 @@
                 <targetPath>${project.build.outputDirectory}</targetPath>
                 <includes>
                     <include>application.yml</include>
+                    <include>logback-spring.xml</include>
+                    <include>logback-spring-prod.xml</include>
+                    <include>logback-spring-dev.xml</include>
                     <include>banner.txt</include>
                     <include>zafta_logo.png</include>
                     <include>play.png</include>
