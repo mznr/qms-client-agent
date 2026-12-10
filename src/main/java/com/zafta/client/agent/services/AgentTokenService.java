@@ -256,7 +256,7 @@ public class AgentTokenService {
             recordFailureState(
                     AppNotifier.AuthStatus.MISSING_CREDENTIALS,
                     "Counter agent clientId/clientSecret are not configured under qms.auth.*",
-                    "اعتبارنامه کلاینت باجه (client-id / client-secret) تنظیم نشده است."
+                    "اعتبارنامه کلاینت باجه تنظیم نشده است."
             );
             return null;
         }

@@ -9,6 +9,7 @@ import com.zafta.client.agent.services.AgentTokenService;
 import com.zafta.client.agent.services.ClientServiceRunner;
 import com.zafta.client.agent.services.CounterHIDDisplayService;
 import com.zafta.client.agent.services.QMSAgentService;
+import com.zafta.client.agent.system.AppMetadata;
 import com.zafta.client.agent.system.ConsoleRedirect;
 import com.zafta.client.agent.system.SingleInstanceLock;
 import com.zafta.client.agent.ui.dialogs.ConfigDialog;
@@ -34,6 +35,7 @@ public class MainFrame {
     private JScrollPane logScroll;
     private JLabel connectionStatusLabel;
     private JLabel authStatusLabel;
+    private JLabel counterStatusLabel;
     private JButton settingsPasswordBtn;
 
     private final SettingsPasswordVaultService settingsPasswordService = new SettingsPasswordVaultService();
@@ -218,6 +220,9 @@ public class MainFrame {
                             updated.setClientSecret(null);
                         }
 
+                        if (updated.getCounterId() != null && !updated.getCounterId().isBlank() && counterStatusLabel != null) {
+                            counterStatusLabel.setText("باجه " + updated.getCounterId().trim());
+                        }
                         AppNotifier.notify(
                                 "ذخیره",
                                 liveReloadApplied
@@ -252,12 +257,20 @@ public class MainFrame {
         authStatusLabel = new JLabel("وضعیت احراز هویت باجه", noTokenIcon, SwingConstants.RIGHT);
         authStatusLabel.setToolTipText("وضعیت اتصال و اعتبارنامه کلاینت باجه");
 
+        counterStatusLabel = new JLabel("باجه " + resolveInitialCounterId(), SwingConstants.RIGHT);
+        counterStatusLabel.setFont(counterStatusLabel.getFont().deriveFont(Font.BOLD));
+        counterStatusLabel.setToolTipText("شناسه باجه فعال");
+
         JPanel statusPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 12, 4));
         statusPanel.add(authStatusLabel);
         JSeparator statusSeparator = new JSeparator(SwingConstants.VERTICAL);
         statusSeparator.setPreferredSize(new Dimension(2, 22));
         statusPanel.add(statusSeparator);
         statusPanel.add(connectionStatusLabel);
+        JSeparator counterSeparator = new JSeparator(SwingConstants.VERTICAL);
+        counterSeparator.setPreferredSize(new Dimension(2, 22));
+        statusPanel.add(counterSeparator);
+        statusPanel.add(counterStatusLabel);
 
         //frame.add(new JScrollPane(logArea), BorderLayout.CENTER);
         frame.add(createLogPanel(), BorderLayout.CENTER);
@@ -272,15 +285,24 @@ public class MainFrame {
         bottomPanel.add(helpBtn);
         bottomPanel.add(exitBtn);
 
+        JLabel versionLabel = new JLabel("V " + AppMetadata.getAppVersion());
+        versionLabel.setFont(new Font("Consolas", Font.PLAIN, 11));
+        versionLabel.setForeground(Color.GRAY);
+        versionLabel.setBorder(BorderFactory.createEmptyBorder(0, 12, 0, 0));
+
+        JPanel bottomRow = new JPanel(new BorderLayout());
+        bottomRow.add(versionLabel, BorderLayout.WEST);
+        bottomRow.add(bottomPanel, BorderLayout.CENTER);
+
         JPanel footerPanel = new JPanel();
         footerPanel.setLayout(new BoxLayout(footerPanel, BoxLayout.Y_AXIS));
         footerPanel.add(statusPanel);
         footerPanel.add(new JSeparator(SwingConstants.HORIZONTAL));
-        footerPanel.add(bottomPanel);
+        footerPanel.add(bottomRow);
         frame.add(footerPanel, BorderLayout.SOUTH);
         //frame.add(exit, BorderLayout.SOUTH);
 
-        frame.setSize(750, 300);
+        frame.setSize(800, 300);
         positionBottomRight();
         frame.setAlwaysOnTop(true);
         frame.setDefaultCloseOperation(JFrame.HIDE_ON_CLOSE);
@@ -491,6 +513,13 @@ public class MainFrame {
             settingsPasswordBtn.setText("تعیین رمز تنظیمات");
             settingsPasswordBtn.setToolTipText("تعیین رمز عبور برای حفاظت از تنظیمات");
         }
+    }
+
+    private String resolveInitialCounterId() {
+        return credentialVaultService.loadCredentials()
+                .map(AgentCredentialVaultService.LoadedCredentials::counterId)
+                .filter(id -> id != null && !id.isBlank())
+                .orElse("1");
     }
 
     private String resolveContextIdentifier() {

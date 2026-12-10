@@ -14,6 +14,7 @@ import com.zafta.client.agent.models.*;
 import com.zafta.client.agent.models.counter.Counter;
 import com.zafta.client.agent.models.counter.DisplayType;
 import com.zafta.client.agent.schedules.TimeoutSchedule;
+import com.zafta.client.agent.system.AppMetadata;
 import com.zafta.client.agent.ui.AppNotifier;
 import feign.FeignException;
 import feign.RetryableException;
@@ -50,9 +51,6 @@ public class QMSAgentService implements NativeKeyListener, StatusCodes {
     private final AgentTokenService agentTokenService;
 
     private volatile int counterId = 1;
-
-    @Value("${info.app.version}")
-    private String appVersion;
 
 
     /*
@@ -488,7 +486,7 @@ public class QMSAgentService implements NativeKeyListener, StatusCodes {
                             ApplicationInfo.class);
 
             notificationMessage = "سامانه نوبت دهی نسخه " + applicationInfo.getVersion() + "\n" +
-                    "نرم افزار فراخوان باجه نسخه " + appVersion + "\n"
+                    "نرم افزار فراخوان باجه نسخه " + AppMetadata.getAppVersion() + "\n"
                     + applicationInfo.getDescription();
             LOGGER.info("QMS Server Info: {}", applicationInfo);
 

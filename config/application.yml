@@ -4,8 +4,3 @@ zafta:
   counter:
     currentDisplayId: "1"
     displayId: "1"
-info:
-  app:
-    name: "QMS Client Agent"
-    version: "1.3.0"
-    description: "Zafta QMS Client"

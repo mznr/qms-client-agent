@@ -77,7 +77,7 @@ public class ConfigDialog extends JDialog {
         form.add(clientIdField, c);
 
         c.gridx = 1;
-        form.add(new JLabel("شناسه کلاینت (Client ID):"), c);
+        form.add(new JLabel("شناسه کلاینت:"), c);
 
         // Client Secret (masked input; encrypted via Windows DPAPI)
         c.gridx = 0; c.gridy = 3;
@@ -85,7 +85,7 @@ public class ConfigDialog extends JDialog {
         form.add(clientSecretField, c);
 
         c.gridx = 1;
-        form.add(new JLabel("کلید امنیتی جدید (Client Secret):"), c);
+        form.add(new JLabel("کلید امنیتی جدید:"), c);
 
         // DPAPI Secret status note
         c.gridx = 0; c.gridy = 4; c.gridwidth = 2;
@@ -143,8 +143,8 @@ public class ConfigDialog extends JDialog {
         clientSecretField.setText("");
 
         if (this.hasStoredSecret) {
-            secretStatusLabel.setForeground(new Color(0, 128, 0));
-            secretStatusLabel.setText("وضعیت کلید امنیتی: ذخیره شده با رمزنگاری Windows DPAPI (برای حفظ، خالی بگذارید)");
+            secretStatusLabel.setForeground(new Color(2, 57, 2));
+            secretStatusLabel.setText("وضعیت کلید امنیتی: ذخیره شده (برای حفظ مقدار تنظیم شده، فیلد آن را خالی بگذارید)");
         } else {
             secretStatusLabel.setForeground(new Color(180, 90, 0));
             secretStatusLabel.setText("وضعیت کلید امنیتی: تنظیم نشده (شناسه و کلید کلاینت را وارد کنید)");
@@ -176,11 +176,11 @@ public class ConfigDialog extends JDialog {
 
         boolean credentialsChanged = !clientId.equals(initialClientId) || !newSecret.isEmpty();
         if (!newSecret.isEmpty() && clientId.isEmpty()) {
-            DialogUtils.error(this, "شناسه کلاینت (Client ID) الزامی است");
+            DialogUtils.error(this, "شناسه کلاینت الزامی است");
             return;
         }
         if (!clientId.isEmpty() && newSecret.isEmpty() && !hasStoredSecret) {
-            DialogUtils.error(this, "کلید امنیتی (Client Secret) برای اولین ثبت الزامی است");
+            DialogUtils.error(this, "کلید امنیتی برای اولین ثبت الزامی است");
             return;
         }
 
