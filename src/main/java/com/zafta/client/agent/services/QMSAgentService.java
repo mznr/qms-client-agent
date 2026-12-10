@@ -102,6 +102,9 @@ public class QMSAgentService implements NativeKeyListener, StatusCodes {
 
     public void reloadRuntimeConfiguration(int newCounterId, boolean resetConnectivityState) {
         if (newCounterId > 0) {
+            if (this.counterId != newCounterId) {
+                AppNotifier.clearCounterDisplayInfo();
+            }
             this.counterId = newCounterId;
         }
         if (resetConnectivityState) {
@@ -161,7 +164,13 @@ public class QMSAgentService implements NativeKeyListener, StatusCodes {
                         heartbeatResponse.getPayload(),
                         CounterHeartbeatSyncPayload.class
                 );
-                hidLedCounterDisplayService.handleHeartbeatSync(syncPayload);
+                if (syncPayload != null) {
+                    AppNotifier.updateCounterDisplayInfo(
+                            syncPayload.getDisplayType(),
+                            syncPayload.getCurrentDisplayId()
+                    );
+                    hidLedCounterDisplayService.handleHeartbeatSync(syncPayload);
+                }
             }
         } catch (FeignException ex) {
             if (!isConnectivityFailure(ex)) {

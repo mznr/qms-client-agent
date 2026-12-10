@@ -24,6 +24,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -136,5 +137,59 @@ class CounterHIDDisplayServiceTest {
         assertThat(ack.isSettingsApplied()).isTrue();
         assertThat(ack.isTestNumberApplied()).isTrue();
         assertThat(ack.getAppliedVersion()).isEqualTo(5L);
+    }
+
+    @Test
+    void skipsBackgroundUsbAttachWhenAutoUpdateDisabledButAllowsManualAltUpTrigger() {
+        GenericMapper mapper = mock(GenericMapper.class);
+        QMSClient qmsClient = mock(QMSClient.class);
+        ObjectMapper objectMapper = new ObjectMapper();
+        CounterHIDDisplayService service = new CounterHIDDisplayService(mapper, qmsClient, objectMapper);
+        service.updateCounterId(5);
+
+        Counter counter = new Counter();
+        counter.setId(5);
+        counter.setDisplayId(2);
+        counter.setDisplayType(DisplayType.DOT_MATRIX_HID);
+        ResponseMessage counterResp = new ResponseMessage();
+        counterResp.setSucceed(true);
+        counterResp.setPayload(counter);
+        when(qmsClient.getCounter(5)).thenReturn(counterResp);
+        when(mapper.convertToDto(counter, Counter.class)).thenReturn(counter);
+
+        CounterHidDisplayConfigDTO cfg = CounterHidDisplayConfigDTO.builder()
+                .counterId(5)
+                .currentDisplayId(2)
+                .text("سلام")
+                .onDurationSeconds(25)
+                .configVersion(3L)
+                .autoUpdate(false)
+                .pendingManualSync(false)
+                .build();
+        ResponseMessage cfgResp = new ResponseMessage();
+        cfgResp.setSucceed(true);
+        cfgResp.setPayload(cfg);
+        when(qmsClient.getCounterHidDisplayConfig(5)).thenReturn(cfgResp);
+
+        HidDevice liveDevice = mock(HidDevice.class);
+        when(liveDevice.isVidPidSerial(0xc251, (short) 0x2201, null)).thenReturn(true);
+        when(liveDevice.isOpen()).thenReturn(true);
+        when(liveDevice.write(any(byte[].class), anyInt(), anyByte())).thenReturn(64);
+        HidServices hidServices = mock(HidServices.class);
+        when(hidServices.getAttachedHidDevices()).thenReturn(List.of(liveDevice));
+        ReflectionTestUtils.setField(service, "handle", liveDevice);
+        ReflectionTestUtils.setField(service, "hidServices", hidServices);
+
+        // Background USB attach with autoUpdate=false does NOT touch hardware or ACK
+        boolean attachResult = service.syncPerCounterHidDisplaySettings(false, true);
+        assertThat(attachResult).isFalse();
+        verify(liveDevice, never()).write(any(), anyInt(), anyByte());
+        verify(qmsClient, never()).acknowledgeCounterHidDisplayConfig(eq(5), any());
+
+        // Manual trigger (Alt + Arrow Up) still writes duration (5 writes) + text (1 write) and ACKs
+        boolean manualResult = service.applyDefaultSettingsOnCounterHIDDotMatrixDisplay();
+        assertThat(manualResult).isTrue();
+        verify(liveDevice, times(6)).write(any(), anyInt(), anyByte());
+        verify(qmsClient).acknowledgeCounterHidDisplayConfig(eq(5), any());
     }
 }

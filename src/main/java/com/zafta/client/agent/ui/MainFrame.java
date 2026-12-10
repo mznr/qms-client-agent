@@ -5,6 +5,7 @@ import com.zafta.client.agent.MyGuiApp;
 import com.zafta.client.agent.config.AgentCredentialVaultService;
 import com.zafta.client.agent.config.AgentRuntimeSettingsService;
 import com.zafta.client.agent.config.SettingsPasswordVaultService;
+import com.zafta.client.agent.models.counter.DisplayType;
 import com.zafta.client.agent.services.AgentTokenService;
 import com.zafta.client.agent.services.ClientServiceRunner;
 import com.zafta.client.agent.services.CounterHIDDisplayService;
@@ -36,6 +37,8 @@ public class MainFrame {
     private JLabel connectionStatusLabel;
     private JLabel authStatusLabel;
     private JLabel counterStatusLabel;
+    private JSeparator displayIdSeparator;
+    private JLabel displayIdStatusLabel;
     private JButton settingsPasswordBtn;
 
     private final SettingsPasswordVaultService settingsPasswordService = new SettingsPasswordVaultService();
@@ -261,6 +264,15 @@ public class MainFrame {
         counterStatusLabel.setFont(counterStatusLabel.getFont().deriveFont(Font.BOLD));
         counterStatusLabel.setToolTipText("شناسه باجه فعال");
 
+        displayIdSeparator = new JSeparator(SwingConstants.VERTICAL);
+        displayIdSeparator.setPreferredSize(new Dimension(2, 22));
+        displayIdSeparator.setVisible(false);
+
+        displayIdStatusLabel = new JLabel("", SwingConstants.RIGHT);
+        displayIdStatusLabel.setFont(displayIdStatusLabel.getFont().deriveFont(Font.BOLD));
+        displayIdStatusLabel.setToolTipText("شناسه داخلی نمایشگر ماتریسی HID باجه");
+        displayIdStatusLabel.setVisible(false);
+
         JPanel statusPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 12, 4));
         statusPanel.add(authStatusLabel);
         JSeparator statusSeparator = new JSeparator(SwingConstants.VERTICAL);
@@ -271,6 +283,8 @@ public class MainFrame {
         counterSeparator.setPreferredSize(new Dimension(2, 22));
         statusPanel.add(counterSeparator);
         statusPanel.add(counterStatusLabel);
+        statusPanel.add(displayIdSeparator);
+        statusPanel.add(displayIdStatusLabel);
 
         //frame.add(new JScrollPane(logArea), BorderLayout.CENTER);
         frame.add(createLogPanel(), BorderLayout.CENTER);
@@ -352,6 +366,7 @@ public class MainFrame {
         );
         AppNotifier.registerAuthStatusListener(this::updateAuthStatusUI);
         AppNotifier.registerConnectionStatusListener(this::updateConnectionStatusUI);
+        AppNotifier.registerCounterDisplayInfoListener(this::updateCounterDisplayInfoUI);
 
         trayManager.showMessage(
                 "سامانه نوبت دهی شرکت زفتا",
@@ -426,6 +441,29 @@ public class MainFrame {
         connectionStatusLabel.repaint();
         if (trayManager != null) {
             trayManager.updateConnectionStatus(status);
+        }
+    }
+
+    private void updateCounterDisplayInfoUI(AppNotifier.CounterDisplayInfo info) {
+        if (displayIdStatusLabel == null || displayIdSeparator == null) {
+            return;
+        }
+        boolean show = info != null
+                && info.displayType() == DisplayType.DOT_MATRIX_HID
+                && info.displayId() != null
+                && info.displayId() > 0;
+        if (show) {
+            displayIdStatusLabel.setText("نمایشگر " + info.displayId());
+            displayIdStatusLabel.setVisible(true);
+            displayIdSeparator.setVisible(true);
+        } else {
+            displayIdStatusLabel.setText("");
+            displayIdStatusLabel.setVisible(false);
+            displayIdSeparator.setVisible(false);
+        }
+        if (displayIdStatusLabel.getParent() != null) {
+            displayIdStatusLabel.getParent().revalidate();
+            displayIdStatusLabel.getParent().repaint();
         }
     }
 

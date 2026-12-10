@@ -22,6 +22,9 @@ public class CounterHidDisplayConfigDTO {
     private Integer pendingCurrentDisplayId;
     private Integer pendingNewDisplayId;
     private Integer pendingTestNumber;
+    @Builder.Default
+    private boolean autoUpdate = true;
+    private boolean pendingManualSync;
     private String syncState;
     private String lastSyncError;
 }

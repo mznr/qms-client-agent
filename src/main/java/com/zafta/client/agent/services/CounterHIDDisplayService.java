@@ -16,6 +16,7 @@ import com.zafta.client.agent.models.counter.CounterUpdateRequest;
 import com.zafta.client.agent.models.counter.DisplayType;
 import com.zafta.client.agent.protocol.*;
 import com.zafta.client.agent.schedules.BlinkTimeoutSchedule;
+import com.zafta.client.agent.ui.AppNotifier;
 import com.zafta.client.agent.utilities.BytesUtils;
 import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
@@ -48,7 +49,7 @@ public class CounterHIDDisplayService implements HidServicesListener {
 
     private final Object hidLock = new Object();
     private volatile HidServices hidServices;
-    private volatile long lastAttemptedHidVersion = -1L;
+    private volatile String lastAttemptedSyncKey = "";
     private final ExecutorService hidSyncExecutor = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "hid-display-sync");
         t.setDaemon(true);
@@ -65,7 +66,8 @@ public class CounterHIDDisplayService implements HidServicesListener {
     public void updateCounterId(int newCounterId) {
         if (newCounterId > 0) {
             this.counterId = newCounterId;
-            this.lastAttemptedHidVersion = -1L;
+            this.lastAttemptedSyncKey = "";
+            AppNotifier.clearCounterDisplayInfo();
         }
     }
 
@@ -81,6 +83,7 @@ public class CounterHIDDisplayService implements HidServicesListener {
         if (counter == null) {
             return;
         }
+        AppNotifier.updateCounterDisplayInfo(counter.getDisplayType(), counter.getDisplayId());
         if (
                 !counter.getDisplayType().equals(DisplayType.LED_BLINKING) &&
                         !counter.getDisplayType().equals(DisplayType.DOT_MATRIX_HID) &&
@@ -206,13 +209,17 @@ public class CounterHIDDisplayService implements HidServicesListener {
         if (payload == null || !payload.isHasPendingHidSync()) {
             return;
         }
-        if (payload.getHidConfigVersion() == lastAttemptedHidVersion) {
+        String syncKey = payload.getHidConfigVersion()
+                + ":" + payload.isHasPendingManualSync()
+                + ":" + payload.isHasPendingIdChange()
+                + ":" + payload.isHasPendingTestDisplay();
+        if (syncKey.equals(lastAttemptedSyncKey)) {
             return;
         }
-        lastAttemptedHidVersion = payload.getHidConfigVersion();
+        lastAttemptedSyncKey = syncKey;
         hidSyncExecutor.execute(() -> {
             try {
-                syncPerCounterHidDisplaySettings(false);
+                syncPerCounterHidDisplaySettings(false, false);
             } catch (Exception ex) {
                 LOGGER.warn("Background HID display sync failed for counter {}: {}", counterId, ex.getMessage());
             }
@@ -220,18 +227,38 @@ public class CounterHIDDisplayService implements HidServicesListener {
     }
 
     public boolean applyDefaultSettingsOnCounterHIDDotMatrixDisplay() {
-        this.lastAttemptedHidVersion = -1L;
-        return syncPerCounterHidDisplaySettings(true);
+        this.lastAttemptedSyncKey = "";
+        return syncPerCounterHidDisplaySettings(true, false);
     }
 
     public boolean syncPerCounterHidDisplaySettings(boolean manualTrigger) {
+        return syncPerCounterHidDisplaySettings(manualTrigger, false);
+    }
+
+    boolean syncPerCounterHidDisplaySettings(boolean manualTrigger, boolean usbAttachTrigger) {
         Counter counter = getCounterInfo();
-        if (counter == null || counter.getDisplayType() != DisplayType.DOT_MATRIX_HID) {
+        if (counter == null) {
+            return false;
+        }
+        AppNotifier.updateCounterDisplayInfo(counter.getDisplayType(), counter.getDisplayId());
+        if (counter.getDisplayType() != DisplayType.DOT_MATRIX_HID) {
             return false;
         }
 
         CounterHidDisplayConfigDTO hidConfig = getCounterHidDisplayConfig();
         if (hidConfig == null) {
+            return false;
+        }
+
+        boolean hasPendingIdChange = hidConfig.getPendingCurrentDisplayId() != null
+                && hidConfig.getPendingNewDisplayId() != null;
+        boolean hasPendingTest = hidConfig.getPendingTestNumber() != null;
+        boolean shouldApplySettings = manualTrigger
+                || hidConfig.isAutoUpdate()
+                || hidConfig.isPendingManualSync();
+
+        if (usbAttachTrigger && !shouldApplySettings && !hasPendingIdChange && !hasPendingTest) {
+            LOGGER.info("Auto-update is disabled for counter {}; skipping background USB attach sync", counterId);
             return false;
         }
 
@@ -251,7 +278,7 @@ public class CounterHIDDisplayService implements HidServicesListener {
 
         boolean idChangeApplied = false;
         Integer appliedDisplayId = null;
-        if (hidConfig.getPendingCurrentDisplayId() != null && hidConfig.getPendingNewDisplayId() != null) {
+        if (hasPendingIdChange) {
             int oldId = hidConfig.getPendingCurrentDisplayId();
             int targetId = hidConfig.getPendingNewDisplayId();
             LOGGER.info("Sending HID SetId command {} -> {} for counter {}", oldId, targetId, counterId);
@@ -272,35 +299,42 @@ public class CounterHIDDisplayService implements HidServicesListener {
             }
             idChangeApplied = true;
             appliedDisplayId = targetId;
+            AppNotifier.updateCounterDisplayInfo(DisplayType.DOT_MATRIX_HID, appliedDisplayId);
             delay(500);
         }
 
-        boolean durationOk = setCounterDotMatrixDisplayOnDuration(hidConfig.getOnDurationSeconds());
-        delay(500);
-        boolean textOk = setTextOnCounterDotMatrixDisplay(hidConfig.getText());
-        boolean settingsOk = durationOk && textOk;
+        boolean settingsOk = true;
+        if (shouldApplySettings) {
+            boolean durationOk = setCounterDotMatrixDisplayOnDuration(hidConfig.getOnDurationSeconds());
+            delay(500);
+            boolean textOk = setTextOnCounterDotMatrixDisplay(hidConfig.getText());
+            settingsOk = durationOk && textOk;
+        }
 
         boolean testApplied = false;
         int effectiveDisplayId = appliedDisplayId != null ? appliedDisplayId : counter.getDisplayId();
-        if (settingsOk && hidConfig.getPendingTestNumber() != null) {
+        if (hasPendingTest && (!shouldApplySettings || settingsOk)) {
             delay(300);
             testApplied = displayNumberOnMatrix(effectiveDisplayId, hidConfig.getPendingTestNumber());
         }
 
+        boolean reportedSettingsApplied = shouldApplySettings && settingsOk;
         sendHidAck(CounterHidDisplayAckRequest.builder()
                 .appliedVersion(hidConfig.getConfigVersion())
                 .usbConnected(true)
-                .settingsApplied(settingsOk)
+                .settingsApplied(reportedSettingsApplied)
                 .idChangeApplied(idChangeApplied)
                 .appliedDisplayId(appliedDisplayId)
                 .testNumberApplied(testApplied)
-                .errorMessage(settingsOk ? null : "خطا در ارسال متن یا مدت نمایش به نمایشگر USB HID.")
+                .errorMessage((shouldApplySettings && !settingsOk)
+                        ? "خطا در ارسال متن یا مدت نمایش به نمایشگر USB HID."
+                        : null)
                 .build());
 
-        if (manualTrigger && settingsOk) {
+        if (manualTrigger && reportedSettingsApplied) {
             LOGGER.info("Applied per-counter HID display settings for counter {}", counterId);
         }
-        return settingsOk;
+        return shouldApplySettings ? settingsOk : (idChangeApplied || testApplied);
     }
 
     public CounterHidDisplayConfigDTO getCounterHidDisplayConfig() {
@@ -535,12 +569,12 @@ public class CounterHIDDisplayService implements HidServicesListener {
                 handle = hidDevice;
                 handle.open();
             }
-            lastAttemptedHidVersion = -1L;
+            lastAttemptedSyncKey = "";
 
             powerOnSelfTest();
             hidSyncExecutor.execute(() -> {
                 try {
-                    syncPerCounterHidDisplaySettings(false);
+                    syncPerCounterHidDisplaySettings(false, true);
                 } catch (Exception ex) {
                     LOGGER.warn("HID attach sync failed: {}", ex.getMessage());
                 }

@@ -1,7 +1,10 @@
 package com.zafta.client.agent.ui;
 
+import com.zafta.client.agent.models.counter.DisplayType;
+
 import javax.swing.*;
 import java.awt.TrayIcon;
+import java.util.Objects;
 import java.util.function.Consumer;
 
 public final class AppNotifier {
@@ -9,8 +12,10 @@ public final class AppNotifier {
     private static volatile Consumer<Notification> handler;
     private static volatile Consumer<AuthStatus> authStatusListener;
     private static volatile Consumer<ConnectionStatus> connectionStatusListener;
+    private static volatile Consumer<CounterDisplayInfo> counterDisplayInfoListener;
     private static volatile AuthStatus currentAuthStatus = AuthStatus.UNINITIALIZED;
     private static volatile ConnectionStatus currentConnectionStatus = ConnectionStatus.UNINITIALIZED;
+    private static volatile CounterDisplayInfo currentCounterDisplayInfo = null;
 
     private AppNotifier() {}
 
@@ -31,6 +36,37 @@ public final class AppNotifier {
         ConnectionStatus snapshot = currentConnectionStatus;
         if (listener != null && snapshot != ConnectionStatus.UNINITIALIZED) {
             SwingUtilities.invokeLater(() -> listener.accept(snapshot));
+        }
+    }
+
+    public static void registerCounterDisplayInfoListener(Consumer<CounterDisplayInfo> listener) {
+        counterDisplayInfoListener = listener;
+        CounterDisplayInfo snapshot = currentCounterDisplayInfo;
+        if (listener != null) {
+            SwingUtilities.invokeLater(() -> listener.accept(snapshot));
+        }
+    }
+
+    public static void updateCounterDisplayInfo(DisplayType displayType, Integer displayId) {
+        CounterDisplayInfo next = new CounterDisplayInfo(displayType, displayId);
+        if (Objects.equals(currentCounterDisplayInfo, next)) {
+            return;
+        }
+        currentCounterDisplayInfo = next;
+        Consumer<CounterDisplayInfo> listener = counterDisplayInfoListener;
+        if (listener != null) {
+            SwingUtilities.invokeLater(() -> listener.accept(next));
+        }
+    }
+
+    public static void clearCounterDisplayInfo() {
+        if (currentCounterDisplayInfo == null) {
+            return;
+        }
+        currentCounterDisplayInfo = null;
+        Consumer<CounterDisplayInfo> listener = counterDisplayInfoListener;
+        if (listener != null) {
+            SwingUtilities.invokeLater(() -> listener.accept(null));
         }
     }
 
@@ -94,4 +130,6 @@ public final class AppNotifier {
     }
 
     public record Notification(String title, String message, TrayIcon.MessageType type) {}
+
+    public record CounterDisplayInfo(DisplayType displayType, Integer displayId) {}
 }
