@@ -6,19 +6,19 @@ This guide explains how to protect Settings access with a password, configure th
 
 ## 1. Where Settings & Secrets Are Stored
 
-To prevent unauthorized viewing or tampering inside the installation folder, `client-agent` **never edits `config\application.yml`** and stores all runtime configuration inside **Windows DPAPI encrypted vaults**:
+To prevent unauthorized viewing or tampering inside the installation folder, `client-agent` bundles read-only bootstrap YAML inside the code-signed JAR (`src\main\resources\application.yml`) with external YAML overrides disabled in production, and stores all runtime configuration inside **Windows DPAPI encrypted vaults**:
 
 | Data | Vault File | Protection |
 | :--- | :--- | :--- |
 | **Counter ID, Server URL, Client ID, Client Secret** | `agent-credentials.dpapi` | Encrypted with Windows DPAPI + application entropy (bound to this Windows user/PC) |
 | **Settings Access Password** | `settings-auth.dpapi` | Salted `PBKDF2-HMAC-SHA256` hash (`120,000` rounds) encrypted with Windows DPAPI |
-| **Fallback Hardware & Port Settings** | `config\application.yml` | **Read-only** bootstrap settings (`port: 6601`, HID display IDs, app info; `counter.id`, `server.url`, and `qms.auth.*` are removed from YAML) |
+| **Internal Bootstrap Port Setting** | `src\main\resources\application.yml` | Signed **read-only** JAR default (`server.port: 6601`; external `config\application.yml` overrides removed) |
 
 For each `.dpapi` file, `client-agent` checks:
 1. **Current Windows User Vault** (written by the GUI without needing Admin rights):
    `%LOCALAPPDATA%\Zafta\client-agent\`
 2. **Counter PC Shared / Pre-Provisioned Vault** (written by IT Admin with `-Scope LocalMachine`):
-   `config\` or `app\config\`
+   `app\config\` (next to `client-agent.exe`) or `config\` in workspace runs
 
 ---
 

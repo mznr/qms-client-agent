@@ -24,11 +24,11 @@ $ErrorActionPreference = "Stop"
 $AppName = "client-agent"
 $Vendor = "Zafta"
 $MainClass = "org.springframework.boot.loader.launch.JarLauncher"
-$IconRelPath = "config\human_queue.ico"
-$SplashJavaOption = "-splash:app/config/splash.png"
+$IconRelPath = "deploy\branding\human_queue.ico"
+$SplashJavaOption = "-splash:app/splash.png"
 $UpgradeUuid = "7f3e1b2a-5d4c-4e8f-9a1b-2c3d4e5f6e7d"
 $ObfClassWildcard = "BOOT-INF/classes/com/zafta/client/agent/o/*.class"
-$CheckDevConfigs = $false
+$CheckDevConfigs = $true
 
 $targetDir = Join-Path $ProjectDir "target"
 $distDir = Join-Path $targetDir "dist"
@@ -388,8 +388,8 @@ function Assert-HardenedIntegrity {
             if ($entries -contains "BOOT-INF/classes/application-dev.yml" -or $entries -contains "BOOT-INF/classes/logback-spring-dev.xml") {
                 throw "Verification failed: development config files leaked into hardened JAR $($FatJar.Name)."
             }
-            if ((Test-Path (Join-Path $InstallerCfgDir "application-dev.yml")) -or (Test-Path (Join-Path $InstallerCfgDir "logback-spring-dev.xml"))) {
-                throw "Verification failed: development config files leaked into $InstallerCfgDir."
+            if ((Test-Path $InstallerCfgDir) -or (Test-Path (Join-Path $InstallerCfgDir "application-dev.yml")) -or (Test-Path (Join-Path $InstallerCfgDir "logback-spring-dev.xml"))) {
+                throw "Verification failed: unexpected external config artifacts leaked into $InstallerCfgDir."
             }
         }
 
@@ -520,6 +520,7 @@ if ($Mode -eq "FullRelease") {
         "--runtime-image", $customJreDir,
         "--icon", (Join-Path $ProjectDir $IconRelPath),
         "--java-options", "-Dfile.encoding=UTF-8",
+        "--java-options", "-Dspring.profiles.active=prod",
         "--java-options", $SplashJavaOption,
         "--java-options", "-XX:+DisableAttachMechanism",
         "--java-options", "-XX:-HeapDumpOnOutOfMemoryError",
@@ -540,6 +541,10 @@ if ($Mode -eq "FullRelease") {
     $launcherExe = Join-Path $builtAppImageDir ($AppName + ".exe")
     if (-not (Test-Path $launcherExe)) {
         throw "Expected installed launcher executable was not generated: $launcherExe"
+    }
+    $launcherItem = Get-Item -Path $launcherExe
+    if ($launcherItem.IsReadOnly) {
+        $launcherItem.IsReadOnly = $false
     }
 
     if ($cred) {

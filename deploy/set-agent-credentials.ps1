@@ -77,20 +77,18 @@ function Resolve-VaultDirectory {
         return Join-Path $localAppData "Zafta\client-agent"
     }
 
-    $candidates = @(
-        (Join-Path $PWD "config"),
-        (Join-Path $PWD "app\config"),
-        (Join-Path $PSScriptRoot "..\config"),
-        (Join-Path $PSScriptRoot "..\app\config")
+    $installedRoots = @(
+        [System.IO.Path]::GetFullPath($PWD.Path),
+        [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot ".."))
     )
-
-    foreach ($dir in $candidates) {
-        $yml = Join-Path $dir "application.yml"
-        if (Test-Path $yml) {
-            return [System.IO.Path]::GetFullPath($dir)
+    foreach ($root in $installedRoots) {
+        if ((Test-Path (Join-Path $root "client-agent.exe")) -and (Test-Path (Join-Path $root "app"))) {
+            return [System.IO.Path]::GetFullPath((Join-Path $root "app\config"))
         }
     }
-
+    if (Test-Path (Join-Path $PWD "app\config")) {
+        return [System.IO.Path]::GetFullPath((Join-Path $PWD "app\config"))
+    }
     return [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\config"))
 }
 

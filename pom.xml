@@ -17,6 +17,7 @@
         <java.version>17</java.version>
         <model.mapper.version>3.2.8</model.mapper.version>
         <spring-cloud.version>2026.0.0</spring-cloud.version>
+        <qms.dev.config.exclude>__none__</qms.dev.config.exclude>
     </properties>
     <dependencyManagement>
         <dependencies>
@@ -172,24 +173,19 @@
                 <artifactId>maven-resources-plugin</artifactId>
                 <executions>
                     <execution>
-                        <id>copy-config-to-jpackage-input</id>
+                        <id>copy-branding-to-jpackage-input</id>
                         <phase>package</phase>
                         <goals>
                             <goal>copy-resources</goal>
                         </goals>
                         <configuration>
-                            <outputDirectory>${project.build.directory}/installer-input/config</outputDirectory>
+                            <outputDirectory>${project.build.directory}/installer-input</outputDirectory>
                             <resources>
                                 <resource>
-                                    <directory>config</directory>
-                                    <excludes>
-                                        <exclude>proguard/**</exclude>
-                                        <exclude>*.dpapi</exclude>
-                                        <exclude>*-log.txt</exclude>
-                                        <exclude>*.log</exclude>
-                                        <exclude>*.bak</exclude>
-                                        <exclude>*.tmp</exclude>
-                                    </excludes>
+                                    <directory>deploy/branding</directory>
+                                    <includes>
+                                        <include>splash.png</include>
+                                    </includes>
                                 </resource>
                             </resources>
                         </configuration>
@@ -235,7 +231,7 @@
                             <input>${project.build.directory}/installer-input</input>
                             <mainJar>client-agent-${project.version}.jar</mainJar>
                             <mainClass>org.springframework.boot.loader.launch.JarLauncher</mainClass>
-                            <icon>config/human_queue.ico</icon>
+                            <icon>deploy/branding/human_queue.ico</icon>
                             <winConsole>false</winConsole>
                             <winDirChooser>true</winDirChooser>
                             <winShortcut>true</winShortcut>
@@ -245,7 +241,7 @@
                             <winUpgradeUuid>7f3e1b2a-5d4c-4e8f-9a1b-2c3d4e5f6e7d</winUpgradeUuid>
                             <javaOptions>
                                 <option>-Dfile.encoding=UTF-8</option>
-                                <option>-splash:app/config/splash.png</option>
+                                <option>-splash:app/splash.png</option>
                             </javaOptions>
                         </configuration>
                     </execution>
@@ -261,27 +257,17 @@
         </plugins>
         <resources>
             <resource>
-                <directory>config</directory>
+                <directory>src/main/resources</directory>
+            </resource>
+            <resource>
+                <directory>dev-config</directory>
                 <targetPath>${project.build.outputDirectory}</targetPath>
                 <includes>
-                    <include>application.yml</include>
-                    <include>logback-spring.xml</include>
-                    <include>logback-spring-prod.xml</include>
                     <include>logback-spring-dev.xml</include>
-                    <include>banner.txt</include>
-                    <include>zafta_logo.png</include>
-                    <include>play.png</include>
-                    <include>stop.png</include>
-                    <include>exit.png</include>
-                    <include>erase.png</include>
-                    <include>settings.png</include>
-                    <include>help.png</include>
-                    <include>no_token.png</include>
-                    <include>token_not_verified.png</include>
-                    <include>token_verified.png</include>
-                    <include>connected.png</include>
-                    <include>disconnected.png</include>
                 </includes>
+                <excludes>
+                    <exclude>${qms.dev.config.exclude}</exclude>
+                </excludes>
             </resource>
         </resources>
     </build>
@@ -290,6 +276,7 @@
         <profile>
             <id>hardened</id>
             <properties>
+                <qms.dev.config.exclude>**/*-dev.*</qms.dev.config.exclude>
                 <codesign.skip>false</codesign.skip>
                 <codesign.pfx></codesign.pfx>
                 <codesign.thumbprint></codesign.thumbprint>
@@ -413,7 +400,7 @@
                                     <outjar>classes</outjar>
                                     <mappingFileName>proguard-mapping/client-agent-mapping.txt</mappingFileName>
                                     <seedFileName>proguard-mapping/client-agent-seeds.txt</seedFileName>
-                                    <proguardInclude>${project.basedir}/config/proguard/proguard-client-agent.pro</proguardInclude>
+                                    <proguardInclude>${project.basedir}/deploy/proguard/proguard-client-agent.pro</proguardInclude>
                                     <libs>
                                         <lib>${java.home}/jmods</lib>
                                     </libs>

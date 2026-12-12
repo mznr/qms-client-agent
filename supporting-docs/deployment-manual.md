@@ -13,7 +13,7 @@ flowchart TD
     A["1. Provision Agent Client Secret & Bind Counter in QMS Web UI"] --> B["2. Install Trust Bundle on Counter PC (trust-shared-ca.ps1 or AD GPO)"]
     B --> C["3. Verify Installer Hash & Authenticode Signature (SHA256SUMS)"]
     C --> D["4. Run Signed Installer: client-agent-X.Y.Z.exe"]
-    D --> E["5. Configure app/config/application.yml (QMS URL, Client ID/Secret, Hardware)"]
+    D --> E["5. Provision DPAPI Vaults (Settings GUI or set-agent-credentials.ps1)"]
     E --> F["6. Lock Program Files Permissions & Launch client-agent.exe"]
     F --> G["7. Confirm Green Verified Token Status & Hardware COM/HID Connectivity"]
 ```
@@ -51,11 +51,7 @@ Confirm `Status` is `Valid` and SHA-256 matches `SHA256SUMS`.
 Run `client-agent-<version>.exe` (for example installing to `C:\Program Files\client-agent\`).
 
 ### Step 5 — Configure Counter Settings, Credentials & Settings Password (Windows DPAPI)
-Keep `C:\Program Files\client-agent\app\config\application.yml` strictly **read-only** containing only `server.port: 6601`. `zafta.counter.id`, `zafta.counter.displayId`, `zafta.counter.currentDisplayId`, `qms.server.url`, `qms.auth.*`, and `info.app.*` have all been removed from `application.yml` (`DOT_MATRIX_HID` welcome text, on-duration, and internal display IDs are now managed per counter in QMS and synced dynamically to `client-agent` over USB HID):
-```yaml
-server:
-  port: 6601
-```
+All base runtime configuration (`application.yml` with `server.port: 6601`, `logback-spring-prod.xml`, UI icons, and banners) is bundled inside the code-signed JAR (`src\main\resources\`); external `config\application.yml` files are ignored in production (`ClientAgentApplication` + `-Dspring.profiles.active=prod`). `zafta.counter.id`, `zafta.counter.displayId`, `zafta.counter.currentDisplayId`, `qms.server.url`, `qms.auth.*`, and `info.app.*` are managed cleanly in DPAPI or code (`DOT_MATRIX_HID` welcome text, on-duration, and internal display IDs are managed per counter in QMS and synced dynamically to `client-agent` over USB HID):
 Attach any USB/serial counter display hardware before counter operations. For `DOT_MATRIX_HID` displays, configure welcome text, on-duration, test numbers, and internal display ID changes/rollbacks centrally from **QMS -> پیکربندی -> نمایشگر مرکزی** (or trigger manual sync via `Alt + Arrow Up`).
 
 Then provision the DPAPI vaults (`agent-credentials.dpapi` and `settings-auth.dpapi`) using **either**:
