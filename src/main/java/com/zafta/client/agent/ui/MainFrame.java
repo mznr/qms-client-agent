@@ -346,7 +346,9 @@ public class MainFrame {
         frame.add(footerPanel, BorderLayout.SOUTH);
         //frame.add(exit, BorderLayout.SOUTH);
 
-        frame.setSize(800, 300);
+        int targetWidth = Math.max(920, footerPanel.getPreferredSize().width + 24);
+        frame.setMinimumSize(new Dimension(targetWidth, 300));
+        frame.setSize(Math.max(frame.getWidth(), targetWidth), Math.max(frame.getHeight(), 320));
         positionBottomRight();
         frame.setAlwaysOnTop(true);
         frame.setDefaultCloseOperation(JFrame.HIDE_ON_CLOSE);
@@ -499,8 +501,8 @@ public class MainFrame {
 
     private void restoreWindowSize() {
         Preferences p = Preferences.userNodeForPackage(MainFrame.class);
-        int w = p.getInt("win.w", 750);
-        int h = p.getInt("win.h", 300);
+        int w = Math.max(p.getInt("win.w", 920), 920);
+        int h = Math.max(p.getInt("win.h", 320), 320);
         frame.setSize(w, h);
     }
 
