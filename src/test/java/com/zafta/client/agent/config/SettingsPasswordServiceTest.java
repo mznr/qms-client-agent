@@ -138,4 +138,80 @@ class SettingsPasswordServiceTest {
         assertThat(Files.exists(settingsVault)).isFalse();
         assertThat(service.isPasswordConfigured()).isFalse();
     }
+
+    @Test
+    @EnabledOnOs(OS.WINDOWS)
+    void persistedEscalatingLockoutHardLockAndRecoveryKeyWorkAcrossRestarts() {
+        Path userVault = tempDir.resolve("lockout").resolve("settings-auth.dpapi");
+        java.util.concurrent.atomic.AtomicLong clock = new java.util.concurrent.atomic.AtomicLong(1_700_000_000L);
+        SettingsPasswordVaultService service = new SettingsPasswordVaultService(
+                new DpapiCredentialProtector(),
+                userVault,
+                List.of(),
+                clock::get
+        );
+
+        char[] recKey = service.setInitialPassword("ZaftaBranch#92X".toCharArray(), "ZaftaBranch#92X".toCharArray(), "agent_1");
+        assertThat(recKey).isNotNull();
+        assertThat(new String(recKey)).matches("^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{5}(-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{5}){4}$");
+
+        for (int i = 0; i < 5; i++) {
+            assertThat(service.verifyPassword("WrongPass#92X".toCharArray())).isFalse();
+        }
+        assertThat(service.getAuthStatus().remainingLockoutSeconds()).isEqualTo(30L);
+
+        // Simulated restart preserves lockout
+        SettingsPasswordVaultService restarted = new SettingsPasswordVaultService(
+                new DpapiCredentialProtector(),
+                userVault,
+                List.of(),
+                clock::get
+        );
+        assertThat(restarted.getAuthStatus().failedAttempts()).isEqualTo(5);
+        assertThat(restarted.verifyPassword("ZaftaBranch#92X".toCharArray())).isFalse();
+
+        for (int attempt = 6; attempt <= 8; attempt++) {
+            clock.addAndGet(31L);
+            assertThat(restarted.verifyPassword("WrongPass#92X".toCharArray())).isFalse();
+        }
+        assertThat(restarted.getAuthStatus().remainingLockoutSeconds()).isEqualTo(120L);
+
+        for (int attempt = 9; attempt <= 10; attempt++) {
+            clock.addAndGet(121L);
+            assertThat(restarted.verifyPassword("WrongPass#92X".toCharArray())).isFalse();
+        }
+        assertThat(restarted.getAuthStatus().remainingLockoutSeconds()).isEqualTo(600L);
+
+        clock.addAndGet(601L);
+        assertThat(restarted.verifyPassword("WrongPass#92X".toCharArray())).isFalse();
+        clock.addAndGet(601L);
+        assertThat(restarted.verifyPassword("WrongPass#92X".toCharArray())).isFalse();
+        assertThat(restarted.getAuthStatus().hardLocked()).isTrue();
+        assertThat(restarted.verifyPassword("ZaftaBranch#92X".toCharArray())).isFalse();
+
+        String formattedLower = new String(recKey).replace("-", "").toLowerCase(java.util.Locale.ROOT);
+        char[] rotatedRecKey = restarted.resetPasswordWithRecoveryKey(
+                formattedLower.toCharArray(),
+                "Recovered#88Km".toCharArray(),
+                "Recovered#88Km".toCharArray(),
+                "agent_1"
+        );
+        assertThat(rotatedRecKey).isNotNull();
+        assertThat(new String(rotatedRecKey)).isNotEqualTo(new String(recKey));
+        assertThat(restarted.getAuthStatus().hardLocked()).isFalse();
+        assertThat(restarted.verifyPassword("Recovered#88Km".toCharArray())).isTrue();
+
+        for (int i = 0; i < 5; i++) {
+            if (i >= 3) {
+                clock.addAndGet(61L);
+            }
+            assertThatThrownBy(() -> restarted.resetPasswordWithRecoveryKey(
+                    recKey,
+                    "Another#99Km".toCharArray(),
+                    "Another#99Km".toCharArray(),
+                    "agent_1"
+            )).isInstanceOf(RuntimeException.class);
+        }
+        assertThat(restarted.getAuthStatus().recoveryHardLocked()).isTrue();
+    }
 }

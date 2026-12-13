@@ -11,7 +11,7 @@ To prevent unauthorized viewing or tampering inside the installation folder, `cl
 | Data | Vault File | Protection |
 | :--- | :--- | :--- |
 | **Counter ID, Server URL, Client ID, Client Secret** | `agent-credentials.dpapi` | Encrypted with Windows DPAPI + application entropy (bound to this Windows user/PC) |
-| **Settings Access Password** | `settings-auth.dpapi` | Salted `PBKDF2-HMAC-SHA256` hash (`120,000` rounds) encrypted with Windows DPAPI |
+| **Settings Access Password** | `settings-auth.dpapi` | Salted `PBKDF2-HMAC-SHA256` (`120,000` rounds) password & Master Recovery Key hashes encrypted with Windows DPAPI, with persisted escalating lockout (`5->30s`, `8->120s`, `10->600s`, `12->Hard Lock`) |
 | **Internal Bootstrap Port Setting** | `src\main\resources\application.yml` | Signed **read-only** JAR default (`server.port: 6601`; external `config\application.yml` overrides removed) |
 
 For each `.dpapi` file, `client-agent` checks:
@@ -26,18 +26,27 @@ For each `.dpapi` file, `client-agent` checks:
 
 Access to the **تنظیمات (Settings)** dialog is protected by a password that follows QMS complexity rules (**8–128 English printable characters with no spaces**, containing uppercase `A–Z`, lowercase `a–z`, digit `0–9`, and special character such as `!@#$%`, with no repeated/sequential patterns).
 
-### First-Time Password Setup (GUI)
+### First-Time Password Setup (GUI) & Master Recovery Key
 - Click **تعیین رمز تنظیمات (Set Settings Password)** on the main window, **or** click **تنظیمات (Settings)** directly — the app will prompt you to create a password first.
 - Enter **رمز عبور جدید** and **تکرار رمز عبور جدید**, then click **ذخیره**.
+- Immediately save or copy the one-time **25-character Master Recovery Key** (`XXXXX-XXXXX-XXXXX-XXXXX-XXXXX`) shown in the Recovery Key dialog.
 - Once saved, the button automatically changes to **تغییر رمز تنظیمات**.
 
 ### Changing an Existing Password (GUI)
 1. Click **تغییر رمز تنظیمات (Change Settings Password)**.
 2. Enter **رمز عبور فعلی (Current Password)**, **رمز عبور جدید (New Password)**, and **تکرار رمز عبور جدید (Confirm Password)**.
-3. Click **ذخیره**.
+3. Click **ذخیره** and store the newly rotated Master Recovery Key.
 
-### If the Settings Password Is Forgotten (IT Recovery)
-Run `set-agent-credentials.ps1 -ResetSettingsPassword` (with `-Scope LocalMachine` in an elevated PowerShell if provisioned machine-wide, or without `-Scope` for CurrentUser), then set a fresh password on next launch.
+### Brute-Force Protection & Persistent Lockout
+Failed password attempts are persisted across restarts (`settings-auth.dpapi`, or `settings-lockout.dpapi` when `LocalMachine` config folders are read-only):
+- **5–7 failed attempts:** `30s` cooldown
+- **8–9 failed attempts:** `120s` cooldown
+- **10–11 failed attempts:** `600s` cooldown
+- **12 failed attempts:** **Permanent Hard Lock** — password unlock is blocked until reset with the **Master Recovery Key** (max `5` recovery guesses) or the IT Admin PowerShell script.
+
+### If the Settings Password Is Forgotten (GUI Recovery Key or IT Fallback)
+- **In GUI:** Click **فراموشی رمز عبور؟** in the Unlock dialog (or **فراموشی رمز فعلی؟** in Change Password), enter your **25-character Master Recovery Key**, set a new password, and save the new Recovery Key.
+- **IT Fallback:** Run `set-agent-credentials.ps1 -ResetSettingsPassword` (with `-Scope LocalMachine` in an elevated PowerShell if provisioned machine-wide, or without `-Scope` for CurrentUser), then set a fresh password on next launch.
 
 ---
 

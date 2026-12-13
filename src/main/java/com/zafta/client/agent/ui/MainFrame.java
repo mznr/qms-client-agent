@@ -16,7 +16,9 @@ import com.zafta.client.agent.system.SingleInstanceLock;
 import com.zafta.client.agent.ui.dialogs.ConfigDialog;
 import com.zafta.client.agent.ui.dialogs.DialogUtils;
 import com.zafta.client.agent.ui.dialogs.HelpDialog;
+import com.zafta.client.agent.ui.dialogs.RecoveryKeyDialog;
 import com.zafta.client.agent.ui.dialogs.SettingsPasswordDialog;
+import com.zafta.client.agent.ui.dialogs.SettingsUnlockDialog;
 import org.springframework.context.ConfigurableApplicationContext;
 
 import javax.swing.*;
@@ -141,11 +143,19 @@ public class MainFrame {
                 dialog.setVisible(true);
                 if (dialog.isSucceeded()) {
                     updateSettingsPasswordButtonLabel();
+                    if (!dialog.isRecoveredInstead()) {
+                        showRecoveryKeyIfPresent(
+                                dialog.consumeGeneratedRecoveryKey(),
+                                configured
+                                        ? "رمز عبور تنظیمات تغییر یافت و کد بازیابی جدید صادر شد. لطفاً کد جدید را در محل امن ذخیره نمایید."
+                                        : "رمز عبور تنظیمات با موفقیت ذخیره شد. این کد بازیابی را برای مواقع فراموشی رمز عبور در محل امن ذخیره نمایید."
+                        );
+                    }
                     DialogUtils.info(
                             frame,
                             configured
                                     ? "رمز عبور دسترسی به تنظیمات با موفقیت تغییر یافت."
-                                    : "رمز عبور دسترسی به تنظیمات با امنیت Windows DPAPI ذخیره شد."
+                                    : "رمز عبور دسترسی به تنظیمات ذخیره شد."
                     );
                 }
             } finally {
@@ -169,16 +179,36 @@ public class MainFrame {
                 if (!setupDialog.isSucceeded()) {
                     return;
                 }
+                showRecoveryKeyIfPresent(
+                        setupDialog.consumeGeneratedRecoveryKey(),
+                        "رمز عبور تنظیمات با موفقیت تعیین شد. این کد بازیابی را برای مواقع فراموشی رمز عبور در محل امن ذخیره نمایید."
+                );
             } else {
-                int verificationResult = verifyConfigPassword();
-                if (verificationResult == -1) {
-                    DialogUtils.error(frame, "رمز عبور اشتباه است");
+                SettingsUnlockDialog unlockDialog = new SettingsUnlockDialog(
+                        frame,
+                        settingsPasswordService,
+                        resolveContextIdentifier()
+                );
+                unlockDialog.setVisible(true);
+                if (!unlockDialog.isUnlocked()) {
                     return;
-                } else if (verificationResult == -2) {
-                    DialogUtils.error(frame, "وارد کردن رمز عبور الزامی است");
-                    return;
-                } else if (verificationResult == 0) {
-                    return;
+                }
+                updateSettingsPasswordButtonLabel();
+                if (!unlockDialog.isUnlockedViaRecovery() && !settingsPasswordService.hasRecoveryKeyConfigured()) {
+                    char[] verifiedPw = unlockDialog.consumeVerifiedPasswordCopy();
+                    if (verifiedPw != null) {
+                        try {
+                            char[] upgradedKey = settingsPasswordService.generateRecoveryKeyForExistingRecord(verifiedPw);
+                            showRecoveryKeyIfPresent(
+                                    upgradedKey,
+                                    "قابلیت بازیابی رمز عبور فعال شد. این کد بازیابی اصلی را برای مواقع فراموشی رمز عبور در محل امن ذخیره نمایید."
+                            );
+                        } catch (Exception ex) {
+                            System.err.println("[Settings] Recovery key migration warning: " + ex.getMessage());
+                        } finally {
+                            Arrays.fill(verifiedPw, '\0');
+                        }
+                    }
                 }
             }
 
@@ -568,66 +598,15 @@ public class MainFrame {
                 .orElse(null);
     }
 
-    private int verifyConfigPassword() {
-        JPasswordField passwordField = new JPasswordField(15);
-
-        passwordField.requestFocusInWindow();
-
-        // Save default echo char
-        char defaultEcho = passwordField.getEchoChar();
-
-        JCheckBox showPassword = new JCheckBox("نمایش رمز عبور");
-        showPassword.setFont(showPassword.getFont().deriveFont(Font.PLAIN, 12f));
-
-        showPassword.addActionListener(e -> {
-            if (showPassword.isSelected()) {
-                passwordField.setEchoChar((char) 0); // show text
-            } else {
-                passwordField.setEchoChar(defaultEcho); // hide text
-            }
-        });
-
-        JPanel panel = new JPanel();
-        panel.setLayout(new BoxLayout(panel, BoxLayout.X_AXIS));
-
-        panel.add(Box.createVerticalStrut(8));
-        panel.add(showPassword);
-
-        panel.add(passwordField);
-
-        JLabel label = new JLabel("رمز عبور تنظیمات:");
-        label.setComponentOrientation(ComponentOrientation.RIGHT_TO_LEFT);
-        label.setHorizontalAlignment(SwingConstants.RIGHT);
-        label.setAlignmentX(Component.RIGHT_ALIGNMENT);
-        panel.add(label);
-
-        UIManager.put("OptionPane.buttonOrientation", SwingConstants.CENTER);
-
-        Object[] options = {"تأیید", "انصراف"};
-
-        int result = JOptionPane.showOptionDialog(
-                frame,
-                panel,
-                "احراز هویت",
-                JOptionPane.DEFAULT_OPTION,
-                JOptionPane.PLAIN_MESSAGE,
-                null,
-                options,
-                options[0]
-        );
-
-        if (result != 0) { // not "تأیید"
-            return 0;
+    private void showRecoveryKeyIfPresent(char[] recoveryKey, String introMessage) {
+        if (recoveryKey == null || recoveryKey.length == 0) {
+            return;
         }
-
-        char[] entered = passwordField.getPassword();
         try {
-            if (entered.length == 0) {
-                return -2;
-            }
-            return settingsPasswordService.verifyPassword(entered) ? 1 : -1;
+            RecoveryKeyDialog keyDialog = new RecoveryKeyDialog(frame, recoveryKey, introMessage);
+            keyDialog.setVisible(true);
         } finally {
-            Arrays.fill(entered, '\0');
+            Arrays.fill(recoveryKey, '\0');
         }
     }
 }

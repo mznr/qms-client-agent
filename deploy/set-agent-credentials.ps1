@@ -49,6 +49,7 @@ param(
     [string]$SettingsPassword,
     [switch]$PromptSettingsPassword,
     [switch]$ResetSettingsPassword,
+    [switch]$SkipRecoveryKey,
     [ValidateSet("CurrentUser", "LocalMachine")]
     [string]$Scope = "CurrentUser",
     [string]$TargetPath,
@@ -262,6 +263,22 @@ function Get-Pbkdf2HashBase64 {
     }
 }
 
+function New-MasterRecoveryKey {
+    $alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+    $bytes = New-Object byte[] 25
+    $rng = [System.Security.Cryptography.RNGCryptoServiceProvider]::new()
+    try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
+    $sb = New-Object System.Text.StringBuilder
+    for ($i = 0; $i -lt 25; $i++) {
+        if ($i -gt 0 -and ($i % 5) -eq 0) {
+            [void]$sb.Append('-')
+        }
+        [void]$sb.Append($alphabet[$bytes[$i] % $alphabet.Length])
+    }
+    [Array]::Clear($bytes, 0, $bytes.Length)
+    return $sb.ToString()
+}
+
 $protectionScope = [System.Security.Cryptography.DataProtectionScope]::$Scope
 $baseDir = Resolve-VaultDirectory -RequestedScope $Scope
 
@@ -282,6 +299,14 @@ if ($ResetSettingsPassword) {
         Write-Host "Removed Settings access password vault: $resetTarget" -ForegroundColor Yellow
     } else {
         Write-Host "No Settings password vault found at: $resetTarget" -ForegroundColor Gray
+    }
+    $resetLockoutTarget = Join-Path (Split-Path -Parent $resetTarget) "settings-lockout.dpapi"
+    if (Test-Path $resetLockoutTarget) {
+        Remove-Item -Path $resetLockoutTarget -Force
+    }
+    $userLockoutTarget = Join-Path (Resolve-VaultDirectory -RequestedScope "CurrentUser") "settings-lockout.dpapi"
+    if (Test-Path $userLockoutTarget) {
+        Remove-Item -Path $userLockoutTarget -Force
     }
     if (-not $hasClientParams -and -not $hasSettingsPwParams) {
         exit 0
@@ -428,21 +453,51 @@ if ($doSettingsPwVault) {
     $saltB64 = [Convert]::ToBase64String($saltBytes)
     [Array]::Clear($saltBytes, 0, $saltBytes.Length)
 
-    $recordJson = ([ordered]@{
-        version    = 1
-        type       = "SETTINGS_PASSWORD"
-        algorithm  = "PBKDF2WithHmacSHA256"
-        iterations = $Pbkdf2Iterations
-        saltBase64 = $saltB64
-        hashBase64 = $hashB64
-    }) | ConvertTo-Json -Compress
+    $recordMap = [ordered]@{
+        version                     = 2
+        type                        = "SETTINGS_PASSWORD"
+        recordId                    = [guid]::NewGuid().ToString()
+        algorithm                   = "PBKDF2WithHmacSHA256"
+        iterations                  = $Pbkdf2Iterations
+        saltBase64                  = $saltB64
+        hashBase64                  = $hashB64
+        failedAttempts              = 0
+        lockoutUntilEpochSec        = 0
+        hardLocked                  = $false
+        recoveryFailedAttempts      = 0
+        recoveryLockoutUntilEpochSec= 0
+        recoveryHardLocked          = $false
+        updatedAtEpochSec           = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    }
+
+    $generatedRecoveryKey = $null
+    if (-not $SkipRecoveryKey) {
+        $generatedRecoveryKey = New-MasterRecoveryKey
+        $normalizedRecKey = $generatedRecoveryKey.Replace("-", "").ToUpperInvariant()
+        $recSalt = New-Object byte[] 16
+        $recRng = [System.Security.Cryptography.RNGCryptoServiceProvider]::new()
+        try { $recRng.GetBytes($recSalt) } finally { $recRng.Dispose() }
+        $recHashB64 = Get-Pbkdf2HashBase64 -Password $normalizedRecKey -SaltBytes $recSalt -Iterations $Pbkdf2Iterations
+        $recordMap.recoverySaltBase64 = [Convert]::ToBase64String($recSalt)
+        $recordMap.recoveryHashBase64 = $recHashB64
+        [Array]::Clear($recSalt, 0, $recSalt.Length)
+    }
+
+    $recordJson = $recordMap | ConvertTo-Json -Compress
 
     Write-DpapiEnvelope -Path $settingsVaultPath -PlainJson $recordJson -DpapiScope $protectionScope -ScopeLabel $Scope
+    $sidecarNextToTarget = Join-Path (Split-Path -Parent $settingsVaultPath) "settings-lockout.dpapi"
+    if (Test-Path $sidecarNextToTarget) {
+        Remove-Item -Path $sidecarNextToTarget -Force
+    }
 
     Write-Host ""
     Write-Host "DPAPI Settings access password saved successfully." -ForegroundColor Green
     Write-Host "  Path  : $settingsVaultPath"
     Write-Host "  Scope : $Scope"
+    if ($null -ne $generatedRecoveryKey) {
+        Write-Host "  Master Recovery Key (SAVE THIS OFFLINE - shown once): $generatedRecoveryKey" -ForegroundColor Yellow
+    }
 
     if ($Verify) {
         $readRecord = Read-ExistingClientVault -Path $settingsVaultPath -DpapiScope $protectionScope
@@ -454,6 +509,7 @@ if ($doSettingsPwVault) {
         if ($recomputed -cne $readRecord.hashBase64) {
             throw "PBKDF2 hash verification mismatch in settings-auth.dpapi."
         }
-        Write-Host "  Verify : OK (DPAPI + PBKDF2-HMAC-SHA256 verified)" -ForegroundColor Cyan
+        $hasRecKey = ($null -ne $readRecord.PSObject.Properties["recoveryHashBase64"]) -and (-not [string]::IsNullOrWhiteSpace($readRecord.recoveryHashBase64))
+        Write-Host "  Verify : OK (DPAPI + PBKDF2-HMAC-SHA256 verified, version=$($readRecord.version), hasRecoveryKey=$hasRecKey)" -ForegroundColor Cyan
     }
 }

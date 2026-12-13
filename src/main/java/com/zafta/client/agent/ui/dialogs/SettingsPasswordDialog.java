@@ -28,6 +28,8 @@ public class SettingsPasswordDialog extends JDialog {
     private final char defaultEcho;
 
     private boolean succeeded = false;
+    private boolean recoveredInstead = false;
+    private char[] generatedRecoveryKey = null;
 
     public SettingsPasswordDialog(
             JFrame parent,
@@ -47,6 +49,20 @@ public class SettingsPasswordDialog extends JDialog {
 
     public boolean isSucceeded() {
         return succeeded;
+    }
+
+    public boolean isRecoveredInstead() {
+        return recoveredInstead;
+    }
+
+    public char[] consumeGeneratedRecoveryKey() {
+        if (generatedRecoveryKey == null) {
+            return null;
+        }
+        char[] copy = generatedRecoveryKey.clone();
+        Arrays.fill(generatedRecoveryKey, '\0');
+        generatedRecoveryKey = null;
+        return copy;
     }
 
     private void initUI() {
@@ -126,6 +142,11 @@ public class SettingsPasswordDialog extends JDialog {
 
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.CENTER));
         buttons.add(saveBtn);
+        if (mode == Mode.CHANGE) {
+            JButton forgotBtn = new JButton("فراموشی رمز فعلی؟");
+            forgotBtn.addActionListener(e -> openForgotFlow());
+            buttons.add(forgotBtn);
+        }
         buttons.add(cancelBtn);
 
         JPanel main = new JPanel(new BorderLayout(10, 10));
@@ -140,26 +161,57 @@ public class SettingsPasswordDialog extends JDialog {
         setAlwaysOnTop(true);
     }
 
+    private void openForgotFlow() {
+        SettingsPasswordVaultService.SettingsAuthStatus status = passwordService.getAuthStatus();
+        if (!status.hasRecoveryKey()) {
+            DialogUtils.info(
+                    this,
+                    "برای این نصب کد بازیابی ثبت نشده است. از اسکریپت مدیر سیستم استفاده نمایید:\ndeploy\\set-agent-credentials.ps1 -ResetSettingsPassword"
+            );
+            return;
+        }
+        SettingsResetPasswordDialog resetDialog = new SettingsResetPasswordDialog(
+                this,
+                passwordService,
+                contextIdentifier
+        );
+        resetDialog.setVisible(true);
+        if (resetDialog.isResetSucceeded()) {
+            this.succeeded = true;
+            this.recoveredInstead = true;
+            dispose();
+        }
+    }
+
     private void submit() {
         char[] current = currentPasswordField.getPassword();
         char[] next = newPasswordField.getPassword();
         char[] confirm = confirmPasswordField.getPassword();
         try {
             if (mode == Mode.SETUP) {
-                passwordService.setInitialPassword(next, confirm, contextIdentifier);
+                this.generatedRecoveryKey = passwordService.setInitialPassword(next, confirm, contextIdentifier);
             } else {
-                passwordService.changePassword(current, next, confirm, contextIdentifier);
+                this.generatedRecoveryKey = passwordService.changePassword(current, next, confirm, contextIdentifier);
             }
             this.succeeded = true;
             dispose();
         } catch (IllegalArgumentException | IllegalStateException ex) {
             DialogUtils.error(this, ex.getMessage());
         } catch (Exception ex) {
-            DialogUtils.error(this, "خطا در ذخیره رمز عبور با امنیت DPAPI: " + ex.getMessage());
+            DialogUtils.error(this, "خطا در ذخیره رمز عبور: " + ex.getMessage());
         } finally {
             Arrays.fill(current, '\0');
             Arrays.fill(next, '\0');
             Arrays.fill(confirm, '\0');
         }
+    }
+
+    @Override
+    public void dispose() {
+        if (!succeeded && generatedRecoveryKey != null) {
+            Arrays.fill(generatedRecoveryKey, '\0');
+            generatedRecoveryKey = null;
+        }
+        super.dispose();
     }
 }
