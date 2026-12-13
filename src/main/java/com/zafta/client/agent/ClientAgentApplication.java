@@ -1,6 +1,7 @@
 package com.zafta.client.agent;
 
 import com.zafta.client.agent.system.RuntimeIntegrityGuard;
+import com.zafta.client.agent.system.SingleInstanceLock;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.cloud.openfeign.EnableFeignClients;
@@ -14,6 +15,7 @@ public class ClientAgentApplication {
 
     public static void main(String[] args) {
         RuntimeIntegrityGuard.enforceOnBootstrap();
+        SingleInstanceLock.configureWritableLogPath();
         context = SpringApplication.run(ClientAgentApplication.class, args);
     }
 

@@ -12,6 +12,7 @@ public class MyGuiApp {
 
     public static void main(String[] args) {
         RuntimeIntegrityGuard.enforceOnBootstrap();
+        SingleInstanceLock.configureWritableLogPath();
         if (SingleInstanceLock.isAlreadyRunning()) {
             JOptionPane.showMessageDialog(
                     null,

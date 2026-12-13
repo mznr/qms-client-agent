@@ -172,6 +172,32 @@ class RuntimeIntegrityGuardTest {
         }
     }
 
+    @Test
+    void hardenedLauncherOmitsJmxRemoteAndResolvesUserWritableLockAndLogPaths(@TempDir Path tempDir) throws Exception {
+        String hardenScript = Files.readString(Path.of("deploy", "harden-release.ps1"), StandardCharsets.UTF_8);
+        assertThat(hardenScript).doesNotContain("-Dcom.sun.management.jmxremote");
+
+        Path lockPath = SingleInstanceLock.resolveLockFilePath();
+        assertThat(lockPath.getFileName().toString()).isEqualTo("app.lock");
+        assertThat(lockPath.toString()).contains("Zafta").contains("client-agent");
+
+        String previousLogPath = System.getProperty("LOG_PATH");
+        try {
+            System.clearProperty("LOG_PATH");
+            Path missingDir = tempDir.resolve("nonexistent-readonly-dir");
+            Path fallbackLogs = tempDir.resolve("fallback-logs");
+            SingleInstanceLock.configureWritableLogPath(missingDir, fallbackLogs);
+            assertThat(System.getProperty("LOG_PATH")).isEqualTo(fallbackLogs.toAbsolutePath().toString());
+            assertThat(Files.isDirectory(fallbackLogs)).isTrue();
+        } finally {
+            if (previousLogPath == null) {
+                System.clearProperty("LOG_PATH");
+            } else {
+                System.setProperty("LOG_PATH", previousLogPath);
+            }
+        }
+    }
+
     private static void runTool(List<String> command) throws Exception {
         ProcessBuilder pb = new ProcessBuilder(new ArrayList<>(command));
         pb.redirectErrorStream(true);

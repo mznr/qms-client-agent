@@ -424,6 +424,14 @@ function Assert-HardenedIntegrity {
         throw "Verification failed: no ProGuard mapping file found under $MapDirPath or $legacyMap."
     }
 
+    $cfgFile = Join-Path $AppImgDir ("app\" + $AppName + ".cfg")
+    if (Test-Path $cfgFile) {
+        $cfgText = Get-Content -Raw -Encoding UTF8 $cfgFile
+        if ($cfgText -match "com\.sun\.management\.") {
+            throw "Verification failed: jpackage cfg contains -Dcom.sun.management.* which requires omitted jdk.management.agent module ($cfgFile)."
+        }
+    }
+
     foreach ($scanDir in @($DistPath, $AppImgDir)) {
         if (-not (Test-Path $scanDir)) { continue }
         $leaks = Get-ChildItem -Path $scanDir -Recurse -File | Where-Object {
@@ -524,7 +532,6 @@ if ($Mode -eq "FullRelease") {
         "--java-options", $SplashJavaOption,
         "--java-options", "-XX:+DisableAttachMechanism",
         "--java-options", "-XX:-HeapDumpOnOutOfMemoryError",
-        "--java-options", "-Dcom.sun.management.jmxremote=false",
         "--java-options", "-Dqms.security.anti-debug.enabled=true"
     )
     if ($cred) {
