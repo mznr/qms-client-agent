@@ -77,7 +77,7 @@ public class MainFrame {
         configBtn.setText("تنظیمات");
         configBtn.setToolTipText("تنظیمات");
 
-        settingsPasswordBtn = new JButton();
+        settingsPasswordBtn = new JButton(loadIcon("secured.png", 18, 18));
         updateSettingsPasswordButtonLabel();
 
         JButton helpBtn = new JButton(loadIcon("help.png", 18, 18));
