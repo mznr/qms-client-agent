@@ -214,4 +214,63 @@ class SettingsPasswordServiceTest {
         }
         assertThat(restarted.getAuthStatus().recoveryHardLocked()).isTrue();
     }
+
+    @Test
+    @EnabledOnOs(OS.WINDOWS)
+    void configDialogMasksStoredSecretShowsRevealOnlyForNewInputAndFileChooserUsesEnglishFont() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeFalse(java.awt.GraphicsEnvironment.isHeadless(), "Swing test requires display");
+
+        Path credVault = tempDir.resolve("config-ui").resolve("agent-credentials.dpapi");
+        AgentCredentialVaultService vaultService = new AgentCredentialVaultService(
+                new DpapiCredentialProtector(),
+                credVault,
+                List.of()
+        );
+        vaultService.saveUserSettings("2", "http://localhost:6600", "agent_2", "StoredSecret!99", null);
+
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            com.zafta.client.agent.ui.dialogs.ConfigDialog dialog =
+                    new com.zafta.client.agent.ui.dialogs.ConfigDialog(null, vaultService, null);
+            try {
+                javax.swing.JPasswordField secretField = findFirst(dialog.getContentPane(), javax.swing.JPasswordField.class);
+                javax.swing.JCheckBox revealBox = findFirst(dialog.getContentPane(), javax.swing.JCheckBox.class);
+                assertThat(secretField).isNotNull();
+                assertThat(revealBox).isNotNull();
+
+                // Stored secret shows 12-dot placeholder and NEVER reveals when checkbox is toggled
+                assertThat(secretField.getPassword()).hasSize(12);
+                revealBox.doClick();
+                assertThat(secretField.getEchoChar()).isNotEqualTo((char) 0);
+
+                // Typing a new secret allows revealBox to unmask ONLY the newly typed secret
+                secretField.setText("NewTypedSecret#1");
+                assertThat(secretField.getEchoChar()).isEqualTo((char) 0);
+            } finally {
+                dialog.dispose();
+            }
+
+            javax.swing.JFileChooser chooser = new javax.swing.JFileChooser();
+            com.zafta.client.agent.ui.dialogs.DialogUtils.applyFontRecursively(
+                    chooser,
+                    com.zafta.client.agent.ui.AppFonts.ENGLISH
+            );
+            assertThat(chooser.getFont().getFamily()).isNotEqualToIgnoringCase("B Nazanin");
+            assertThat(chooser.getFont().canDisplayUpTo("C:\\Users\\Desktop\\zafta-client-agent-recovery-key.txt")).isEqualTo(-1);
+        });
+    }
+
+    private static <T extends java.awt.Component> T findFirst(java.awt.Container root, Class<T> type) {
+        for (java.awt.Component child : root.getComponents()) {
+            if (type.isInstance(child)) {
+                return type.cast(child);
+            }
+            if (child instanceof java.awt.Container nested) {
+                T found = findFirst(nested, type);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
 }

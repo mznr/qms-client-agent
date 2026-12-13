@@ -1,7 +1,11 @@
 package com.zafta.client.agent.ui.dialogs;
 
 import javax.swing.*;
+import javax.swing.plaf.FontUIResource;
 import java.awt.*;
+import java.io.File;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 public final class DialogUtils {
 
@@ -37,6 +41,50 @@ public final class DialogUtils {
                 JOptionPane.ERROR_MESSAGE,
                 null, options, options[0]
         );
+    }
+
+    private static final String[] FILE_CHOOSER_FONT_KEYS = {
+            "Label.font", "Button.font", "ToggleButton.font", "ComboBox.font",
+            "List.font", "Table.font", "TableHeader.font", "TextField.font",
+            "FileChooser.font", "ToolTip.font", "Panel.font", "ScrollPane.font",
+            "MenuItem.font", "PopupMenu.font"
+    };
+
+    public static File showEnglishSaveFileDialog(Component parent, String title, File defaultFile) {
+        Map<String, Object> previousDefaults = new LinkedHashMap<>();
+        FontUIResource englishFont = new FontUIResource(new Font("SansSerif", Font.PLAIN, 12));
+        for (String key : FILE_CHOOSER_FONT_KEYS) {
+            previousDefaults.put(key, UIManager.get(key));
+            UIManager.put(key, englishFont);
+        }
+        try {
+            JFileChooser chooser = new JFileChooser();
+            chooser.setDialogTitle(title);
+            if (defaultFile != null) {
+                chooser.setSelectedFile(defaultFile);
+            }
+            applyFontRecursively(chooser, englishFont);
+            if (chooser.showSaveDialog(parent) == JFileChooser.APPROVE_OPTION) {
+                return chooser.getSelectedFile();
+            }
+            return null;
+        } finally {
+            for (Map.Entry<String, Object> entry : previousDefaults.entrySet()) {
+                UIManager.put(entry.getKey(), entry.getValue());
+            }
+        }
+    }
+
+    public static void applyFontRecursively(Component root, Font font) {
+        if (root == null) {
+            return;
+        }
+        root.setFont(font);
+        if (root instanceof Container container) {
+            for (Component child : container.getComponents()) {
+                applyFontRecursively(child, font);
+            }
+        }
     }
 
 

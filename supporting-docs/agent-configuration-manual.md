@@ -59,7 +59,7 @@ Because all GUI changes save to `%LOCALAPPDATA%\Zafta\client-agent\`, standard t
    - **شناسه باجه (Counter ID):** Counter number in QMS (for example, `1`).
    - **آدرس سرور (Server URL):** QMS server IP or hostname (for example, `192.168.1.10`).
    - **شناسه کلاینت (Client ID):** Agent ID from QMS Admin (**Admin → Agent Clients**, e.g. `agent_counter_1`).
-   - **کلید امنیتی جدید (Client Secret):** Paste the one-time secret copied from QMS Admin *(if the green DPAPI status confirms a secret is already saved, leave this blank to keep it)*.
+   - **کلید امنیتی (Client Secret):** Paste the one-time secret copied from QMS Admin *(already-saved secrets appear masked as filled circles `••••••••••••` and remain protected even if **نمایش کلید امنیتی جدید** is checked; leave untouched to preserve the existing secret, or click and type to rotate it)*.
 3. Click **ذخیره (Save)** and confirm.
    - **All 4 settings (`Counter ID`, `Server URL`, `Client ID`, `Client Secret`) apply immediately at runtime** — **no restart is required**. Within a few seconds, check the connection and token status icons.
 

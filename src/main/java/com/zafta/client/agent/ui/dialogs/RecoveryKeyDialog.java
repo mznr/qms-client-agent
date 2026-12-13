@@ -116,13 +116,14 @@ public class RecoveryKeyDialog extends JDialog {
     }
 
     private void saveToFile() {
-        JFileChooser chooser = new JFileChooser();
-        chooser.setDialogTitle("ذخیره کد بازیابی تنظیمات");
-        chooser.setSelectedFile(new File("zafta-client-agent-recovery-key.txt"));
-        if (chooser.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) {
+        File target = DialogUtils.showEnglishSaveFileDialog(
+                this,
+                "Save Master Recovery Key",
+                new File("zafta-client-agent-recovery-key.txt")
+        );
+        if (target == null) {
             return;
         }
-        File target = chooser.getSelectedFile();
         try {
             String content = "Zafta Client-Agent - Settings Master Recovery Key\n"
                     + "Keep this file offline in a secure location and remove copies from shared computers.\n\n"

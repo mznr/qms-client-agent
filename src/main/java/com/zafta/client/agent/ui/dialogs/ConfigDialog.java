@@ -4,7 +4,11 @@ import com.zafta.client.agent.config.AgentCredentialVaultService;
 import com.zafta.client.agent.config.ApplicationSettings;
 
 import javax.swing.*;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import java.awt.*;
+import java.awt.event.FocusAdapter;
+import java.awt.event.FocusEvent;
 import java.net.URI;
 import java.util.Arrays;
 import java.util.Optional;
@@ -12,10 +16,14 @@ import java.util.function.Consumer;
 
 public class ConfigDialog extends JDialog {
 
+    private static final String MASKED_PLACEHOLDER = "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022";
+    private static final char PASSWORD_ECHO_CHAR = '\u2022';
+
     private final JTextField counterIdField = new JTextField();
     private final JTextField serverUrlField = new JTextField();
     private final JTextField clientIdField = new JTextField();
     private final JPasswordField clientSecretField = new JPasswordField();
+    private final JCheckBox showSecretBox = new JCheckBox("نمایش کلید امنیتی جدید");
     private final JLabel secretStatusLabel = new JLabel();
 
     private final AgentCredentialVaultService vaultService;
@@ -24,6 +32,8 @@ public class ConfigDialog extends JDialog {
     private String initialServerUrl = "http://localhost:6600";
     private String initialClientId = "";
     private boolean hasStoredSecret = false;
+    private boolean secretEdited = false;
+    private boolean suppressSecretListeners = false;
 
     public ConfigDialog(
             JFrame parent,
@@ -42,6 +52,7 @@ public class ConfigDialog extends JDialog {
         this.onSave = onSave;
 
         initUI();
+        bindMaskedSecretBehavior();
         loadConfig();
     }
 
@@ -82,13 +93,22 @@ public class ConfigDialog extends JDialog {
         // Client Secret (masked input; encrypted via Windows DPAPI)
         c.gridx = 0; c.gridy = 3;
         clientSecretField.setColumns(20);
+        clientSecretField.setEchoChar(PASSWORD_ECHO_CHAR);
         form.add(clientSecretField, c);
 
         c.gridx = 1;
-        form.add(new JLabel("کلید امنیتی جدید:"), c);
+        form.add(new JLabel("کلید امنیتی:"), c);
+
+        // Reveal toggle (applies ONLY to newly entered secret, never saved placeholder)
+        c.gridx = 0; c.gridy = 4; c.gridwidth = 2;
+        showSecretBox.setHorizontalAlignment(SwingConstants.RIGHT);
+        showSecretBox.setFont(showSecretBox.getFont().deriveFont(Font.PLAIN, 12f));
+        showSecretBox.addActionListener(e -> refreshSecretFieldEcho());
+        form.add(showSecretBox, c);
+        c.gridwidth = 1;
 
         // DPAPI Secret status note
-        c.gridx = 0; c.gridy = 4; c.gridwidth = 2;
+        c.gridx = 0; c.gridy = 5; c.gridwidth = 2;
         secretStatusLabel.setHorizontalAlignment(SwingConstants.RIGHT);
         secretStatusLabel.setFont(secretStatusLabel.getFont().deriveFont(Font.PLAIN, 11f));
         form.add(secretStatusLabel, c);
@@ -140,11 +160,20 @@ public class ConfigDialog extends JDialog {
         counterIdField.setText(this.initialCounterId);
         serverUrlField.setText(extractHost(this.initialServerUrl));
         clientIdField.setText(this.initialClientId);
-        clientSecretField.setText("");
+
+        suppressSecretListeners = true;
+        try {
+            clientSecretField.setText(this.hasStoredSecret ? MASKED_PLACEHOLDER : "");
+            this.secretEdited = !this.hasStoredSecret;
+            this.showSecretBox.setSelected(false);
+        } finally {
+            suppressSecretListeners = false;
+        }
+        refreshSecretFieldEcho();
 
         if (this.hasStoredSecret) {
             secretStatusLabel.setForeground(new Color(2, 57, 2));
-            secretStatusLabel.setText("وضعیت کلید امنیتی: ذخیره شده (برای حفظ مقدار تنظیم شده، فیلد آن را خالی بگذارید)");
+            secretStatusLabel.setText("وضعیت کلید امنیتی: ذخیره شده (برای حفظ مقدار فعلی، فیلد را تغییر ندهید)");
         } else {
             secretStatusLabel.setForeground(new Color(180, 90, 0));
             secretStatusLabel.setText("وضعیت کلید امنیتی: تنظیم نشده (شناسه و کلید کلاینت را وارد کنید)");
@@ -152,11 +181,67 @@ public class ConfigDialog extends JDialog {
         pack();
     }
 
+    private void bindMaskedSecretBehavior() {
+        clientSecretField.getDocument().addDocumentListener(new DocumentListener() {
+            private void onEdit() {
+                if (!suppressSecretListeners) {
+                    secretEdited = true;
+                    refreshSecretFieldEcho();
+                }
+            }
+
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                onEdit();
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                onEdit();
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+                onEdit();
+            }
+        });
+
+        clientSecretField.addFocusListener(new FocusAdapter() {
+            @Override
+            public void focusGained(FocusEvent e) {
+                if (hasStoredSecret && !secretEdited) {
+                    suppressSecretListeners = true;
+                    clientSecretField.setText("");
+                    suppressSecretListeners = false;
+                }
+            }
+
+            @Override
+            public void focusLost(FocusEvent e) {
+                if (hasStoredSecret && clientSecretField.getPassword().length == 0) {
+                    suppressSecretListeners = true;
+                    clientSecretField.setText(MASKED_PLACEHOLDER);
+                    secretEdited = false;
+                    suppressSecretListeners = false;
+                    refreshSecretFieldEcho();
+                }
+            }
+        });
+    }
+
+    private void refreshSecretFieldEcho() {
+        boolean canReveal = secretEdited || !hasStoredSecret;
+        boolean reveal = showSecretBox.isSelected() && canReveal;
+        clientSecretField.setEchoChar(reveal ? (char) 0 : PASSWORD_ECHO_CHAR);
+    }
+
     private void saveConfig() {
         String counterId = counterIdField.getText().trim();
         String serverHost = serverUrlField.getText().trim();
         String clientId = clientIdField.getText().trim();
-        char[] rawSecret = clientSecretField.getPassword();
+        char[] rawSecret = (hasStoredSecret && !secretEdited)
+                ? new char[0]
+                : clientSecretField.getPassword();
         String newSecret = new String(rawSecret).trim();
         Arrays.fill(rawSecret, '\0');
 
