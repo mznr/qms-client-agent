@@ -10,10 +10,10 @@ Concise production rollout guide for installing **`client-agent`** (`Zafta QMS A
 
 ```mermaid
 flowchart TD
-    A["1. Provision Agent Client Secret & Bind Counter in QMS Web UI"] --> B["2. Install Trust Bundle on Counter PC (trust-shared-ca.ps1 or AD GPO)"]
+    A["1. Provision Agent Client Secret & Bind Counter in QMS Web UI"] --> B["2. Install Trust Bundle on Counter PC (install-trust-certs.bat or AD GPO)"]
     B --> C["3. Verify Installer Hash & Authenticode Signature (SHA256SUMS)"]
     C --> D["4. Run Signed Installer: client-agent-X.Y.Z.exe"]
-    D --> E["5. Provision DPAPI Vaults (Settings GUI or set-agent-credentials.ps1)"]
+    D --> E["5. Provision DPAPI Vaults (Settings GUI or optional set-agent-credentials.ps1)"]
     E --> F["6. Lock Program Files Permissions & Launch client-agent.exe"]
     F --> G["7. Confirm Green Verified Token Status & Hardware COM/HID Connectivity"]
 ```
@@ -28,10 +28,11 @@ flowchart TD
 3. Open **Admin -> Counters** (`/admin/counters`) and bind that agent client to the target counter (setting `ipRestricted` fixed IP or DHCP dynamic IP as required).
 
 ### Step 2 — Trust the Custom Certificate Chain on the Counter PC (Run BEFORE Installer)
-Copy `target\dist\trust\` (`Zafta-QMS-Root-CA.crt`, `Zafta-QMS-Intermediate-CA.crt`, `Zafta-QMS-CodeSigning.cer`, `trust-shared-ca.ps1`) to the teller workstation and run **as Administrator**:
-```powershell
-.\trust-shared-ca.ps1
+Copy `target\dist\trust\` (`Zafta-QMS-Root-CA.crt`, `Zafta-QMS-Intermediate-CA.crt`, `Zafta-QMS-CodeSigning.cer`, `install-trust-certs.bat`, `uninstall-trust-certs.bat`) to the teller workstation and run **as Administrator** (**PowerShell-free**):
+```cmd
+install-trust-certs.bat
 ```
+*(Or in PowerShell: `.\trust-shared-ca.ps1`.)*
 This configures:
 - `Zafta-QMS-Root-CA.crt` -> `Cert:\LocalMachine\Root` (validates signed binaries + HTTPS)
 - `Zafta-QMS-Intermediate-CA.crt` -> `Cert:\LocalMachine\CA` (validates `qms-front` browser HTTPS)
@@ -40,11 +41,12 @@ This configures:
 *(For domain-joined branches, deploy all three certificates once via AD Group Policy instead of running the script manually on every counter PC.)*
 
 ### Step 3 — Verify Package Integrity & Signature
-```powershell
-Get-FileHash .\client-agent-*.exe -Algorithm SHA256
-Get-Content .\SHA256SUMS
-Get-AuthenticodeSignature .\client-agent-*.exe | Format-List Status, SignerCertificate, TimeStamperCertificate
+**PowerShell-free (`cmd.exe`):**
+```cmd
+certutil -hashfile client-agent-1.3.5.exe SHA256
+type SHA256SUMS
 ```
+*(Or in PowerShell: `Get-FileHash .\client-agent-*.exe -Algorithm SHA256`, `Get-Content .\SHA256SUMS`, `Get-AuthenticodeSignature .\client-agent-*.exe | Format-List Status, SignerCertificate, TimeStamperCertificate`.)*
 Confirm `Status` is `Valid` and SHA-256 matches `SHA256SUMS`.
 
 ### Step 4 — Install `client-agent-<version>.exe`
@@ -55,7 +57,7 @@ All base runtime configuration (`application.yml` with `server.port: 6601`, `log
 Attach any USB/serial counter display hardware before counter operations. For `DOT_MATRIX_HID` displays, configure welcome text, on-duration, test numbers, and internal display ID changes/rollbacks centrally from **QMS -> پیکربندی -> نمایشگر مرکزی** (or trigger manual sync via `Alt + Arrow Up`).
 
 Then provision the DPAPI vaults (`agent-credentials.dpapi` and `settings-auth.dpapi`) using **either**:
-- **IT Rollout Script (Machine-wide in elevated PowerShell):**
+- **Optional Headless/CLI Script (Machine-wide in elevated PowerShell):**
   ```powershell
   .\deploy\set-agent-credentials.ps1 `
     -CounterId "<COUNTER_ID>" `

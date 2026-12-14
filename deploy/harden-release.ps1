@@ -369,6 +369,19 @@ function Stage-TrustBundle {
         }
         $stagedFiles.Add($trustScriptDst)
     }
+
+    foreach ($batName in @("install-trust-certs.bat", "uninstall-trust-certs.bat")) {
+        $batCandidates = @(
+            (Join-Path $PSScriptRoot ("trust\" + $batName)),
+            (Join-Path (Split-Path -Parent $CaAssetsDir) $batName)
+        )
+        $batSrc = $batCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+        if ($batSrc) {
+            $batDst = Join-Path $trustDir $batName
+            Copy-Item $batSrc $batDst -Force
+            $stagedFiles.Add($batDst)
+        }
+    }
     return $stagedFiles
 }
 
@@ -565,6 +578,7 @@ if ($Mode -eq "FullRelease") {
         "--vendor", $Vendor,
         "--app-version", $cleanVersion,
         "--dest", $distDir,
+        "--install-dir", "Zafta\$AppName",
         "--icon", (Join-Path $ProjectDir $IconRelPath),
         "--win-dir-chooser",
         "--win-shortcut",
