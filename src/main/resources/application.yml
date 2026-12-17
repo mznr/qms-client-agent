@@ -1,2 +1,5 @@
+spring:
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:prod}
 server:
   port: 6601

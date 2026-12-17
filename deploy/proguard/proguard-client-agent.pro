@@ -10,7 +10,7 @@
 -dontnote module-info,jdk.internal.**
 -ignorewarnings
 
--keepattributes Exceptions,InnerClasses,Signature,EnclosingMethod,MethodParameters,*Annotation*,RuntimeVisibleAnnotations,RuntimeVisibleParameterAnnotations,RuntimeVisibleTypeAnnotations
+-keepattributes Exceptions,InnerClasses,Signature,EnclosingMethod,MethodParameters,Record,PermittedSubclasses,NestHost,NestMembers,*Annotation*,RuntimeVisibleAnnotations,RuntimeVisibleParameterAnnotations,RuntimeVisibleTypeAnnotations
 
 # Keep main entry points
 -keep public class com.zafta.client.agent.ClientAgentApplication {
@@ -75,4 +75,8 @@
 }
 -keepclassmembers @org.springframework.context.annotation.Configuration class * {
     public <init>(...);
+}
+# Preserve Java record component fields and accessor methods
+-keepclassmembers class * extends java.lang.Record {
+    *;
 }

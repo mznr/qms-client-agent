@@ -57,13 +57,14 @@ if (-not $SkipSigning -and [string]::IsNullOrWhiteSpace($resolvedPfx) -and [stri
         if ([string]::IsNullOrWhiteSpace($resolvedPfx)) {
             throw "No code-signing credential found. Pass -SigningCertThumbprint, -PfxPath, set ZAFTA_SIGN_PFX / ZAFTA_SIGN_THUMBPRINT, or pass -SkipSigning."
         }
-        if ([string]::IsNullOrWhiteSpace($resolvedPass)) {
-            $sec = Read-Host -AsSecureString "Enter password for '$resolvedPfx'"
-            $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)
-            try { $resolvedPass = [Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr) }
-            finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
-        }
     }
+}
+
+if (-not $SkipSigning -and -not [string]::IsNullOrWhiteSpace($resolvedPfx) -and [string]::IsNullOrWhiteSpace($resolvedThumb) -and [string]::IsNullOrWhiteSpace($resolvedPass)) {
+    $sec = Read-Host -AsSecureString "Enter password for '$resolvedPfx'"
+    $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)
+    try { $resolvedPass = [Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr) }
+    finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
 }
 
 if ([string]::IsNullOrWhiteSpace($resolvedCaDir) -and -not [string]::IsNullOrWhiteSpace($resolvedPfx)) {

@@ -50,7 +50,8 @@ type SHA256SUMS
 Confirm `Status` is `Valid` and SHA-256 matches `SHA256SUMS`.
 
 ### Step 4 — Install `client-agent-<version>.exe`
-Run `client-agent-<version>.exe` (for example installing to `C:\Program Files\client-agent\`).
+Run `client-agent-<version>.exe` (default install directory `C:\Program Files\Zafta\client-agent\`).
+- On the **Shortcuts** step, optionally check **Start automatically when Windows starts** (unchecked by default) to create an All Users Startup shortcut (`C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Startup`) that auto-launches the tray agent on Windows login and is preserved across upgrades. *(If multiple Windows accounts log in on the counter PC, provision DPAPI credentials with `-Scope LocalMachine`.)*
 
 ### Step 5 — Configure Counter Settings, Credentials & Settings Password (Windows DPAPI)
 All base runtime configuration (`application.yml` with `server.port: 6601`, `logback-spring-prod.xml`, UI icons, and banners) is bundled inside the code-signed JAR (`src\main\resources\`); external `config\application.yml` files are ignored in production (`ClientAgentApplication` + `-Dspring.profiles.active=prod`). `zafta.counter.id`, `zafta.counter.displayId`, `zafta.counter.currentDisplayId`, `qms.server.url`, `qms.auth.*`, and `info.app.*` are managed cleanly in DPAPI or code (`DOT_MATRIX_HID` welcome text, on-duration, and internal display IDs are managed per counter in QMS and synced dynamically to `client-agent` over USB HID):

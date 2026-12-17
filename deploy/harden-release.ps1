@@ -571,6 +571,7 @@ if ($Mode -eq "FullRelease") {
         Invoke-SignToolOnBinary -SignToolExe $signToolExe -Cred $cred -TsUrl $effectiveTs -TargetExe $launcherExe
     }
 
+    $wixResourceDir = Join-Path $ProjectDir "deploy\wix"
     $stage2Args = @(
         "--type", "exe",
         "--app-image", $builtAppImageDir,
@@ -587,6 +588,9 @@ if ($Mode -eq "FullRelease") {
         "--win-menu-group", "Zafta",
         "--win-upgrade-uuid", $UpgradeUuid
     )
+    if (Test-Path $wixResourceDir) {
+        $stage2Args += @("--resource-dir", $wixResourceDir)
+    }
 
     Write-Host "[harden-release] Running jpackage Stage 2 (Windows EXE installer)..."
     & $jpackageExe @stage2Args
