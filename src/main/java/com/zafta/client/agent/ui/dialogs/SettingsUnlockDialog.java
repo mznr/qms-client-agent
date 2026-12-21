@@ -1,6 +1,10 @@
 package com.zafta.client.agent.ui.dialogs;
 
 import com.zafta.client.agent.config.SettingsPasswordVaultService;
+import com.zafta.client.agent.ui.AppFonts;
+import com.zafta.client.agent.ui.theme.AppTheme;
+import com.zafta.client.agent.ui.theme.DialogChrome;
+import com.zafta.client.agent.ui.theme.VectorIcons;
 
 import javax.swing.*;
 import java.awt.*;
@@ -60,8 +64,9 @@ public class SettingsUnlockDialog extends JDialog {
         char defaultEcho = passwordField.getEchoChar();
 
         JPanel form = new JPanel(new GridBagLayout());
+        form.setOpaque(false);
         GridBagConstraints c = new GridBagConstraints();
-        c.insets = new Insets(6, 6, 6, 6);
+        c.insets = new Insets(6, 8, 6, 8);
         c.fill = GridBagConstraints.HORIZONTAL;
 
         c.gridx = 0;
@@ -71,11 +76,16 @@ public class SettingsUnlockDialog extends JDialog {
 
         c.gridx = 1;
         c.weightx = 0.0;
-        form.add(new JLabel("رمز عبور تنظیمات:", SwingConstants.RIGHT), c);
+        JLabel pwLabel = new JLabel("رمز عبور تنظیمات:", SwingConstants.RIGHT);
+        pwLabel.setFont(AppFonts.PERSIAN_BOLD.deriveFont(12f));
+        pwLabel.setForeground(AppTheme.text());
+        form.add(pwLabel, c);
 
         JCheckBox showPasswordBox = new JCheckBox("نمایش رمز عبور");
+        showPasswordBox.setOpaque(false);
+        showPasswordBox.setForeground(AppTheme.textMuted());
         showPasswordBox.setHorizontalAlignment(SwingConstants.RIGHT);
-        showPasswordBox.setFont(showPasswordBox.getFont().deriveFont(Font.PLAIN, 12f));
+        showPasswordBox.setFont(AppFonts.PERSIAN.deriveFont(12f));
         showPasswordBox.addActionListener(e -> passwordField.setEchoChar(
                 showPasswordBox.isSelected() ? (char) 0 : defaultEcho
         ));
@@ -85,23 +95,48 @@ public class SettingsUnlockDialog extends JDialog {
         c.weightx = 1.0;
         form.add(showPasswordBox, c);
 
-        statusLabel.setFont(statusLabel.getFont().deriveFont(Font.PLAIN, 12f));
+        statusLabel.setFont(AppFonts.PERSIAN.deriveFont(12f));
         c.gridy = 2;
         form.add(statusLabel, c);
 
+        okBtn.setFont(AppFonts.PERSIAN_BOLD.deriveFont(12f));
+        okBtn.setBackground(AppTheme.primary());
+        okBtn.setForeground(Color.WHITE);
+        okBtn.setFocusPainted(false);
+        forgotBtn.setFont(AppFonts.PERSIAN.deriveFont(12f));
         JButton cancelBtn = new JButton("انصراف");
+        cancelBtn.setFont(AppFonts.PERSIAN.deriveFont(12f));
         okBtn.addActionListener(e -> verify());
         forgotBtn.addActionListener(e -> openForgotPasswordFlow());
         cancelBtn.addActionListener(e -> dispose());
 
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.CENTER, 10, 0));
+        buttons.setOpaque(false);
+        buttons.setBorder(BorderFactory.createEmptyBorder(8, 16, 14, 16));
         buttons.add(okBtn);
         buttons.add(forgotBtn);
         buttons.add(cancelBtn);
 
-        JPanel main = new JPanel(new BorderLayout(10, 10));
-        main.setBorder(BorderFactory.createEmptyBorder(12, 14, 12, 14));
-        main.add(form, BorderLayout.CENTER);
+        JPanel body = new JPanel(new BorderLayout());
+        body.setBackground(AppTheme.bg());
+        body.setBorder(BorderFactory.createEmptyBorder(14, 18, 4, 18));
+        JPanel card = new JPanel(new BorderLayout());
+        card.setBackground(AppTheme.surface());
+        card.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(AppTheme.border()),
+                BorderFactory.createEmptyBorder(12, 14, 12, 14)
+        ));
+        card.add(form, BorderLayout.CENTER);
+        body.add(card, BorderLayout.CENTER);
+
+        JPanel main = new JPanel(new BorderLayout());
+        main.setBackground(AppTheme.bg());
+        main.add(DialogChrome.createGradientBanner(
+                "احراز هویت تنظیمات",
+                "برای دسترسی به تنظیمات باجه رمز عبور را وارد کنید",
+                VectorIcons.lock(20, Color.WHITE)
+        ), BorderLayout.NORTH);
+        main.add(body, BorderLayout.CENTER);
         main.add(buttons, BorderLayout.SOUTH);
 
         setContentPane(main);
@@ -113,10 +148,12 @@ public class SettingsUnlockDialog extends JDialog {
 
     private void refreshLockoutState() {
         SettingsPasswordVaultService.SettingsAuthStatus status = passwordService.getAuthStatus();
+        Color dangerFg = AppTheme.isDark() ? AppTheme.DANGER_TEXT_DARK : AppTheme.DANGER;
+        Color warnFg = AppTheme.isDark() ? AppTheme.WARNING_TEXT_DARK : new Color(0x9A3412);
         if (status.hardLocked()) {
             passwordField.setEnabled(false);
             okBtn.setEnabled(false);
-            statusLabel.setForeground(new Color(180, 35, 24));
+            statusLabel.setForeground(dangerFg);
             statusLabel.setText("<html><div style='text-align:right;width:300px;'>ورود با رمز به دلیل تلاش‌های ناموفق مسدود شده است. از «فراموشی رمز عبور؟» استفاده کنید.</div></html>");
             forgotBtn.setEnabled(!status.recoveryHardLocked());
             return;
@@ -124,7 +161,7 @@ public class SettingsUnlockDialog extends JDialog {
         if (status.remainingLockoutSeconds() > 0L) {
             passwordField.setEnabled(false);
             okBtn.setEnabled(false);
-            statusLabel.setForeground(new Color(180, 100, 0));
+            statusLabel.setForeground(warnFg);
             statusLabel.setText("تعداد تلاش ناموفق زیاد بوده است. لطفاً " + status.remainingLockoutSeconds() + " ثانیه صبر کنید.");
             forgotBtn.setEnabled(!status.recoveryHardLocked());
             return;
@@ -133,7 +170,7 @@ public class SettingsUnlockDialog extends JDialog {
         okBtn.setEnabled(true);
         forgotBtn.setEnabled(!status.recoveryHardLocked());
         if (status.failedAttempts() > 0) {
-            statusLabel.setForeground(new Color(180, 100, 0));
+            statusLabel.setForeground(warnFg);
             statusLabel.setText("تلاش باقی‌مانده تا محدودیت: " + status.remainingAttemptsBeforeCooldown()
                     + " (مسدودسازی دائم پس از " + status.remainingAttemptsBeforeHardLock() + " خطا)");
         } else {

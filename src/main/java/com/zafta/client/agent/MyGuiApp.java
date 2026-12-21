@@ -23,7 +23,7 @@ public class MyGuiApp {
             System.exit(1);
         }
 
-        UIInitializer.init(false);
+        UIInitializer.init(UIInitializer.loadPersistedDarkMode());
 
         SwingUtilities.invokeLater(() -> {
             MainFrame frame = new MainFrame();

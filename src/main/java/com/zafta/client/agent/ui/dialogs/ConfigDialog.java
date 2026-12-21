@@ -2,6 +2,10 @@ package com.zafta.client.agent.ui.dialogs;
 
 import com.zafta.client.agent.config.AgentCredentialVaultService;
 import com.zafta.client.agent.config.ApplicationSettings;
+import com.zafta.client.agent.ui.AppFonts;
+import com.zafta.client.agent.ui.theme.AppTheme;
+import com.zafta.client.agent.ui.theme.DialogChrome;
+import com.zafta.client.agent.ui.theme.VectorIcons;
 
 import javax.swing.*;
 import javax.swing.event.DocumentEvent;
@@ -60,49 +64,69 @@ public class ConfigDialog extends JDialog {
         setResizable(false);
 
         JPanel form = new JPanel(new GridBagLayout());
+        form.setOpaque(false);
         GridBagConstraints c = new GridBagConstraints();
 
-        c.insets = new Insets(5, 5, 5, 5);
+        c.insets = new Insets(6, 8, 6, 8);
         c.fill = GridBagConstraints.HORIZONTAL;
 
+        Font labelFont = AppFonts.PERSIAN_BOLD.deriveFont(12f);
+        Color labelColor = AppTheme.text();
+
         // Counter ID
-        c.gridx = 0; c.gridy = 0;
+        c.gridx = 0; c.gridy = 0; c.weightx = 1.0;
         counterIdField.setColumns(20);
+        counterIdField.setFont(AppFonts.MONO.deriveFont(12.5f));
         form.add(counterIdField, c);
 
-
-        c.gridx = 1;
-        form.add(new JLabel("شناسه باجه:"), c);
+        c.gridx = 1; c.weightx = 0.0;
+        JLabel counterIdLabel = new JLabel("شناسه باجه:", SwingConstants.RIGHT);
+        counterIdLabel.setFont(labelFont);
+        counterIdLabel.setForeground(labelColor);
+        form.add(counterIdLabel, c);
 
         // Server URL
-        c.gridx = 0; c.gridy = 1;
+        c.gridx = 0; c.gridy = 1; c.weightx = 1.0;
         serverUrlField.setColumns(20);
+        serverUrlField.setFont(AppFonts.MONO.deriveFont(12.5f));
         form.add(serverUrlField, c);
 
-        c.gridx = 1;
-        form.add(new JLabel("آدرس سرور:"), c);
+        c.gridx = 1; c.weightx = 0.0;
+        JLabel serverUrlLabel = new JLabel("آدرس سرور:", SwingConstants.RIGHT);
+        serverUrlLabel.setFont(labelFont);
+        serverUrlLabel.setForeground(labelColor);
+        form.add(serverUrlLabel, c);
 
         // Client ID (stored encrypted via DPAPI)
-        c.gridx = 0; c.gridy = 2;
+        c.gridx = 0; c.gridy = 2; c.weightx = 1.0;
         clientIdField.setColumns(20);
+        clientIdField.setFont(AppFonts.MONO.deriveFont(12.5f));
         form.add(clientIdField, c);
 
-        c.gridx = 1;
-        form.add(new JLabel("شناسه کلاینت:"), c);
+        c.gridx = 1; c.weightx = 0.0;
+        JLabel clientIdLabel = new JLabel("شناسه کلاینت:", SwingConstants.RIGHT);
+        clientIdLabel.setFont(labelFont);
+        clientIdLabel.setForeground(labelColor);
+        form.add(clientIdLabel, c);
 
         // Client Secret (masked input; encrypted via Windows DPAPI)
-        c.gridx = 0; c.gridy = 3;
+        c.gridx = 0; c.gridy = 3; c.weightx = 1.0;
         clientSecretField.setColumns(20);
         clientSecretField.setEchoChar(PASSWORD_ECHO_CHAR);
         form.add(clientSecretField, c);
 
-        c.gridx = 1;
-        form.add(new JLabel("کلید امنیتی:"), c);
+        c.gridx = 1; c.weightx = 0.0;
+        JLabel secretLabel = new JLabel("کلید امنیتی:", SwingConstants.RIGHT);
+        secretLabel.setFont(labelFont);
+        secretLabel.setForeground(labelColor);
+        form.add(secretLabel, c);
 
         // Reveal toggle (applies ONLY to newly entered secret, never saved placeholder)
-        c.gridx = 0; c.gridy = 4; c.gridwidth = 2;
+        c.gridx = 0; c.gridy = 4; c.gridwidth = 2; c.weightx = 1.0;
+        showSecretBox.setOpaque(false);
+        showSecretBox.setForeground(AppTheme.textMuted());
         showSecretBox.setHorizontalAlignment(SwingConstants.RIGHT);
-        showSecretBox.setFont(showSecretBox.getFont().deriveFont(Font.PLAIN, 12f));
+        showSecretBox.setFont(AppFonts.PERSIAN.deriveFont(12f));
         showSecretBox.addActionListener(e -> refreshSecretFieldEcho());
         form.add(showSecretBox, c);
         c.gridwidth = 1;
@@ -110,26 +134,54 @@ public class ConfigDialog extends JDialog {
         // DPAPI Secret status note
         c.gridx = 0; c.gridy = 5; c.gridwidth = 2;
         secretStatusLabel.setHorizontalAlignment(SwingConstants.RIGHT);
-        secretStatusLabel.setFont(secretStatusLabel.getFont().deriveFont(Font.PLAIN, 11f));
+        secretStatusLabel.setFont(AppFonts.PERSIAN.deriveFont(11.5f));
         form.add(secretStatusLabel, c);
         c.gridwidth = 1;
 
         JButton save = new JButton("ذخیره");
+        save.setFont(AppFonts.PERSIAN_BOLD.deriveFont(12f));
+        save.setBackground(AppTheme.primary());
+        save.setForeground(Color.WHITE);
+        save.setFocusPainted(false);
+        save.setIcon(VectorIcons.shield(15, Color.WHITE));
+        save.setIconTextGap(6);
+
         JButton cancel = new JButton("انصراف");
+        cancel.setFont(AppFonts.PERSIAN.deriveFont(12f));
 
         save.addActionListener(e -> saveConfig());
         cancel.addActionListener(e -> dispose());
 
-        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.CENTER));
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.CENTER, 10, 0));
+        buttons.setOpaque(false);
+        buttons.setBorder(BorderFactory.createEmptyBorder(8, 16, 14, 16));
         buttons.add(save);
         buttons.add(cancel);
 
-        JPanel main = new JPanel(new BorderLayout(10, 10));
-        main.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
-        main.add(form, BorderLayout.CENTER);
+        JPanel body = new JPanel(new BorderLayout(0, 8));
+        body.setBackground(AppTheme.bg());
+        body.setBorder(BorderFactory.createEmptyBorder(14, 18, 4, 18));
+        JPanel card = new JPanel(new BorderLayout());
+        card.setBackground(AppTheme.surface());
+        card.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(AppTheme.border()),
+                BorderFactory.createEmptyBorder(12, 14, 12, 14)
+        ));
+        card.add(form, BorderLayout.CENTER);
+        body.add(card, BorderLayout.CENTER);
+
+        JPanel main = new JPanel(new BorderLayout());
+        main.setBackground(AppTheme.bg());
+        main.add(DialogChrome.createGradientBanner(
+                "تنظیمات سامانه",
+                "ذخیره امن اعتبارنامه با Windows DPAPI",
+                VectorIcons.settings(20, Color.WHITE)
+        ), BorderLayout.NORTH);
+        main.add(body, BorderLayout.CENTER);
         main.add(buttons, BorderLayout.SOUTH);
 
         setContentPane(main);
+        getRootPane().setDefaultButton(save);
         pack();
         setLocationRelativeTo(getParent());
         setAlwaysOnTop(true);
@@ -172,10 +224,10 @@ public class ConfigDialog extends JDialog {
         refreshSecretFieldEcho();
 
         if (this.hasStoredSecret) {
-            secretStatusLabel.setForeground(new Color(2, 57, 2));
+            secretStatusLabel.setForeground(AppTheme.isDark() ? AppTheme.SUCCESS_TEXT_DARK : new Color(0x166534));
             secretStatusLabel.setText("وضعیت کلید امنیتی: ذخیره شده (برای حفظ مقدار فعلی، فیلد را تغییر ندهید)");
         } else {
-            secretStatusLabel.setForeground(new Color(180, 90, 0));
+            secretStatusLabel.setForeground(AppTheme.isDark() ? AppTheme.WARNING_TEXT_DARK : new Color(0x9A3412));
             secretStatusLabel.setText("وضعیت کلید امنیتی: تنظیم نشده (شناسه و کلید کلاینت را وارد کنید)");
         }
         pack();

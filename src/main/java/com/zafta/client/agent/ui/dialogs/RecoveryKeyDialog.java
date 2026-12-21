@@ -1,5 +1,10 @@
 package com.zafta.client.agent.ui.dialogs;
 
+import com.zafta.client.agent.ui.AppFonts;
+import com.zafta.client.agent.ui.theme.AppTheme;
+import com.zafta.client.agent.ui.theme.DialogChrome;
+import com.zafta.client.agent.ui.theme.VectorIcons;
+
 import javax.swing.*;
 import java.awt.*;
 import java.awt.datatransfer.StringSelection;
@@ -41,6 +46,7 @@ public class RecoveryKeyDialog extends JDialog {
         });
 
         JPanel content = new JPanel(new GridBagLayout());
+        content.setOpaque(false);
         GridBagConstraints c = new GridBagConstraints();
         c.insets = new Insets(6, 6, 6, 6);
         c.fill = GridBagConstraints.HORIZONTAL;
@@ -52,54 +58,85 @@ public class RecoveryKeyDialog extends JDialog {
                 ? introMessage
                 : "این کد بازیابی فقط یک‌بار نمایش داده می‌شود. در صورت فراموشی رمز عبور تنظیمات، تنها با این کد (یا اسکریپت مدیر سیستم) امکان بازنشانی وجود دارد.";
         JLabel infoLabel = new JLabel(
-                "<html><div style='text-align:right;width:390px;line-height:1.5;'>" + headerText + "</div></html>",
+                "<html><div style='text-align:right;width:400px;line-height:1.6;'>" + headerText + "</div></html>",
                 SwingConstants.RIGHT
         );
-        infoLabel.setForeground(new Color(0, 90, 156));
+        infoLabel.setFont(AppFonts.PERSIAN.deriveFont(12f));
+        infoLabel.setForeground(AppTheme.isDark() ? AppTheme.SLATE_CYAN : AppTheme.DEEP_BLUE);
         c.gridy = row++;
         content.add(infoLabel, c);
 
         keyField.setText(new String(recoveryKey));
         keyField.setEditable(false);
         keyField.setHorizontalAlignment(JTextField.CENTER);
-        keyField.setFont(new Font(Font.MONOSPACED, Font.BOLD, 14));
-        keyField.setBackground(new Color(248, 250, 252));
+        keyField.setFont(AppFonts.MONO.deriveFont(Font.BOLD, 14f));
+        keyField.setBackground(AppTheme.elevated());
+        keyField.setForeground(AppTheme.text());
         keyField.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(new Color(180, 195, 210)),
-                BorderFactory.createEmptyBorder(6, 10, 6, 10)
+                BorderFactory.createLineBorder(AppTheme.border()),
+                BorderFactory.createEmptyBorder(8, 12, 8, 12)
         ));
         c.gridy = row++;
         content.add(keyField, c);
 
         JButton copyBtn = new JButton("کپی کد بازیابی");
+        copyBtn.setFont(AppFonts.PERSIAN.deriveFont(12f));
         JButton saveBtn = new JButton("ذخیره در فایل متنی");
+        saveBtn.setFont(AppFonts.PERSIAN.deriveFont(12f));
         copyBtn.addActionListener(e -> copyToClipboard());
         saveBtn.addActionListener(e -> saveToFile());
 
         JPanel actionRow = new JPanel(new FlowLayout(FlowLayout.CENTER, 10, 0));
+        actionRow.setOpaque(false);
         actionRow.add(copyBtn);
         actionRow.add(saveBtn);
         c.gridy = row++;
         content.add(actionRow, c);
 
-        feedbackLabel.setForeground(new Color(0, 128, 64));
-        feedbackLabel.setFont(feedbackLabel.getFont().deriveFont(Font.PLAIN, 12f));
+        feedbackLabel.setForeground(AppTheme.isDark() ? AppTheme.SUCCESS_TEXT_DARK : new Color(0x166534));
+        feedbackLabel.setFont(AppFonts.PERSIAN.deriveFont(12f));
         c.gridy = row++;
         content.add(feedbackLabel, c);
 
+        ackCheckBox.setOpaque(false);
+        ackCheckBox.setFont(AppFonts.PERSIAN.deriveFont(12f));
+        ackCheckBox.setForeground(AppTheme.text());
         ackCheckBox.setHorizontalAlignment(SwingConstants.RIGHT);
         ackCheckBox.addActionListener(e -> doneButton.setEnabled(ackCheckBox.isSelected()));
         c.gridy = row++;
         content.add(ackCheckBox, c);
 
+        doneButton.setFont(AppFonts.PERSIAN_BOLD.deriveFont(12f));
+        doneButton.setBackground(AppTheme.primary());
+        doneButton.setForeground(Color.WHITE);
+        doneButton.setFocusPainted(false);
         doneButton.setEnabled(false);
         doneButton.addActionListener(e -> attemptClose());
         JPanel bottomButtons = new JPanel(new FlowLayout(FlowLayout.CENTER, 10, 0));
+        bottomButtons.setOpaque(false);
+        bottomButtons.setBorder(BorderFactory.createEmptyBorder(8, 16, 14, 16));
         bottomButtons.add(doneButton);
 
-        JPanel main = new JPanel(new BorderLayout(10, 12));
-        main.setBorder(BorderFactory.createEmptyBorder(12, 14, 12, 14));
-        main.add(content, BorderLayout.CENTER);
+        JPanel body = new JPanel(new BorderLayout());
+        body.setBackground(AppTheme.bg());
+        body.setBorder(BorderFactory.createEmptyBorder(14, 18, 4, 18));
+        JPanel card = new JPanel(new BorderLayout());
+        card.setBackground(AppTheme.surface());
+        card.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(AppTheme.border()),
+                BorderFactory.createEmptyBorder(12, 14, 12, 14)
+        ));
+        card.add(content, BorderLayout.CENTER);
+        body.add(card, BorderLayout.CENTER);
+
+        JPanel main = new JPanel(new BorderLayout());
+        main.setBackground(AppTheme.bg());
+        main.add(DialogChrome.createGradientBanner(
+                "کد بازیابی اصلی تنظیمات",
+                "تنها یک بار نمایش داده می‌شود — در محل امن ذخیره کنید",
+                VectorIcons.key(20, Color.WHITE)
+        ), BorderLayout.NORTH);
+        main.add(body, BorderLayout.CENTER);
         main.add(bottomButtons, BorderLayout.SOUTH);
 
         setContentPane(main);
@@ -111,7 +148,7 @@ public class RecoveryKeyDialog extends JDialog {
 
     private void copyToClipboard() {
         Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(new String(recoveryKey)), null);
-        feedbackLabel.setForeground(new Color(0, 128, 64));
+        feedbackLabel.setForeground(AppTheme.isDark() ? AppTheme.SUCCESS_TEXT_DARK : new Color(0x166534));
         feedbackLabel.setText("کد بازیابی در حافظه موقت کپی شد.");
     }
 
@@ -129,7 +166,7 @@ public class RecoveryKeyDialog extends JDialog {
                     + "Keep this file offline in a secure location and remove copies from shared computers.\n\n"
                     + "Recovery Key: " + new String(recoveryKey) + "\n";
             Files.writeString(target.toPath(), content, StandardCharsets.UTF_8);
-            feedbackLabel.setForeground(new Color(0, 128, 64));
+            feedbackLabel.setForeground(AppTheme.isDark() ? AppTheme.SUCCESS_TEXT_DARK : new Color(0x166534));
             feedbackLabel.setText("کد بازیابی با موفقیت در فایل ذخیره شد.");
             ackCheckBox.setSelected(true);
             doneButton.setEnabled(true);
