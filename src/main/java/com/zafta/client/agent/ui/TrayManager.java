@@ -112,8 +112,8 @@ public class TrayManager {
 
     private void restoreFrame() {
         SwingUtilities.invokeLater(() -> {
+            frame.setExtendedState(Frame.NORMAL);
             frame.setVisible(true);
-            frame.setState(Frame.NORMAL);
             frame.toFront();
         });
     }

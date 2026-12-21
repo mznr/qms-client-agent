@@ -110,8 +110,12 @@ public class MainFrame {
         updateConnectionStatusUI(AppNotifier.ConnectionStatus.UNINITIALIZED);
 
         int targetWidth = Math.max(920, actionBarPanel.getPreferredSize().width + 48);
-        frame.setMinimumSize(new Dimension(targetWidth, 340));
-        frame.setSize(Math.max(frame.getWidth(), targetWidth), Math.max(frame.getHeight(), 360));
+        Rectangle usable = getUsableScreenBounds();
+        int clampedWidth = Math.min(targetWidth, Math.max(760, usable.width - 40));
+        int clampedHeight = Math.min(360, Math.max(320, usable.height - 40));
+        frame.setMinimumSize(new Dimension(Math.min(760, clampedWidth), 320));
+        frame.setSize(clampedWidth, clampedHeight);
+        frame.setExtendedState(Frame.NORMAL);
         positionBottomRight();
         frame.setAlwaysOnTop(true);
         frame.setDefaultCloseOperation(JFrame.HIDE_ON_CLOSE);
@@ -757,17 +761,50 @@ public class MainFrame {
         }
     }
 
+    private static final int DEFAULT_WIDTH = 920;
+    private static final int DEFAULT_HEIGHT = 360;
+
+    private Rectangle getUsableScreenBounds() {
+        GraphicsConfiguration gc = frame.getGraphicsConfiguration();
+        Rectangle bounds = gc.getBounds();
+        Insets insets = Toolkit.getDefaultToolkit().getScreenInsets(gc);
+        return new Rectangle(
+                bounds.x + insets.left,
+                bounds.y + insets.top,
+                bounds.width - insets.left - insets.right,
+                bounds.height - insets.top - insets.bottom
+        );
+    }
+
     private void restoreWindowSize() {
+        Rectangle usable = getUsableScreenBounds();
         Preferences p = Preferences.userNodeForPackage(MainFrame.class);
-        int w = Math.max(p.getInt("win.w", 920), 920);
-        int h = Math.max(p.getInt("win.h", 360), 340);
+        int w = p.getInt("win.w", DEFAULT_WIDTH);
+        int h = p.getInt("win.h", DEFAULT_HEIGHT);
+        if (w <= 0 || w > usable.width * 0.85) {
+            w = DEFAULT_WIDTH;
+        }
+        if (h <= 0 || h > usable.height * 0.75) {
+            h = DEFAULT_HEIGHT;
+        }
+        w = Math.min(Math.max(w, DEFAULT_WIDTH), Math.max(DEFAULT_WIDTH, usable.width - 40));
+        h = Math.min(Math.max(h, DEFAULT_HEIGHT), Math.max(DEFAULT_HEIGHT, usable.height - 40));
         frame.setSize(w, h);
     }
 
     private void persistWindowSize() {
+        if ((frame.getExtendedState() & Frame.MAXIMIZED_BOTH) != 0) {
+            return;
+        }
+        Rectangle usable = getUsableScreenBounds();
+        int w = frame.getWidth();
+        int h = frame.getHeight();
+        if (w > usable.width * 0.85 || h > usable.height * 0.75) {
+            return;
+        }
         Preferences p = Preferences.userNodeForPackage(MainFrame.class);
-        p.putInt("win.w", frame.getWidth());
-        p.putInt("win.h", frame.getHeight());
+        p.putInt("win.w", w);
+        p.putInt("win.h", h);
     }
 
     private void startServices() {
