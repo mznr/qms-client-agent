@@ -49,14 +49,21 @@
         Property="JP_UPGRADABLE_FOUND"
         Maximum="$(var.JpAppVersion)"
         MigrateFeatures="yes"
-        IncludeMaximum="$(var.JpUpgradeVersionOnlyDetectUpgrade)" />
+        IncludeMaximum="yes" />
       <UpgradeVersion
         OnlyDetect="$(var.JpUpgradeVersionOnlyDetectDowngrade)"
         Property="JP_DOWNGRADABLE_FOUND"
         Minimum="$(var.JpAppVersion)"
         MigrateFeatures="yes"
-        IncludeMinimum="$(var.JpUpgradeVersionOnlyDetectDowngrade)" />
+        IncludeMinimum="no" />
     </Upgrade>
+
+    <!-- Gracefully close (or terminate) running tray/GUI instance before upgrade/uninstall -->
+    <util:CloseApplication Id="CloseRunningApp"
+                           Target="$(var.JpAppName).exe"
+                           CloseMessage="yes"
+                           RebootPrompt="no"
+                           TerminateProcess="1" />
 
     <?ifndef JpAllowUpgrades ?>
     <CustomAction Id="JpDisallowUpgrade" Error="!(loc.DisallowUpgradeErrorMessage)" />
@@ -100,7 +107,7 @@
                     Target="[INSTALLDIR]$(var.JpAppName).exe"
                     WorkingDirectory="INSTALLDIR"
                     Icon="JpARPPRODUCTICON" />
-          <RegistryValue Root="HKCU"
+          <RegistryValue Root="HKLM"
                          Key="Software\Zafta\$(var.JpAppName)"
                          Name="StartupShortcutInstalled"
                          Type="integer"
@@ -172,7 +179,7 @@
       <?ifndef JpAllowDowngrades ?>
       <Custom Action="JpDisallowDowngrade" After="JpFindRelatedProducts">JP_DOWNGRADABLE_FOUND</Custom>
       <?endif?>
-      <RemoveExistingProducts Before="CostInitialize"/>
+      <RemoveExistingProducts After="InstallInitialize"/>
       <Custom Action="JpFindRelatedProducts" After="FindRelatedProducts"/>
     </InstallExecuteSequence>
 

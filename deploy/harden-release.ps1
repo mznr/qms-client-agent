@@ -448,7 +448,7 @@ function Assert-HardenedIntegrity {
     foreach ($scanDir in @($DistPath, $AppImgDir)) {
         if (-not (Test-Path $scanDir)) { continue }
         $leaks = Get-ChildItem -Path $scanDir -Recurse -File | Where-Object {
-            ($_.Name -like "*mapping*" -and $_.Name -ne "tzmappings") -or $_.Name -like "proguard*" -or $_.Extension -in @(".pfx", ".p12", ".key")
+            ($_.Name -like "*mapping*" -and $_.Name -ne "tzmappings") -or $_.Name -like "proguard*" -or $_.Extension -in @(".pfx", ".p12", ".key", ".dpapi")
         }
         if ($leaks) {
             $names = ($leaks | Select-Object -ExpandProperty FullName) -join ", "

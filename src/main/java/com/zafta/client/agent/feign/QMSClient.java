@@ -55,16 +55,16 @@ public interface QMSClient {
     @GetMapping("/queues/getQueue/{queueId}")
     ResponseMessage getQueue(@PathVariable int queueId);
 
-    @GetMapping("/turns/invokeNext/{counterId}")
+    @PostMapping("/turns/invokeNext/{counterId}")
     ResponseMessage invokeNextFromQueue(@PathVariable(value="counterId") int counterId);
 
-    @GetMapping("/turns/recall/{counterId}")
+    @PostMapping("/turns/recall/{counterId}")
     ResponseMessage recallFromQueue(@PathVariable(value="counterId") int counterId);
 
     @PostMapping("/turns/invoke")
     ResponseMessage invokeFromQueue(@RequestBody InvocationRequest_new invocationRequest);
 
-    @GetMapping("/counters/toggleWaitingMode/{counterId}")
+    @PostMapping("/counters/toggleWaitingMode/{counterId}")
     ResponseMessage toggleWaitingModeForCounter(@PathVariable int counterId);
 
     @GetMapping("/qms/heartbeat/{counterId}")

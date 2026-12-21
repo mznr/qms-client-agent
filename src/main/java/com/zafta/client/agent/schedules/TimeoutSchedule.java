@@ -1,28 +1,36 @@
 package com.zafta.client.agent.schedules;
 
-import java.util.Timer;
-import java.util.TimerTask;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 
 public class TimeoutSchedule {
-    private Timer timer;
-
-    private TimeoutCallBack timeoutCallBack;
-
+    private final ScheduledExecutorService scheduler;
+    private final TimeoutCallBack timeoutCallBack;
+    private ScheduledFuture<?> pendingTask;
 
     public TimeoutSchedule(TimeoutCallBack timeoutCallBack) {
         this.timeoutCallBack = timeoutCallBack;
-        this.timer = new Timer();
+        this.scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "qms-hotkey-timeout");
+            t.setDaemon(true);
+            return t;
+        });
     }
 
-    public void restart(){
-        timer.cancel();
-        timer = new Timer();
-        timer.schedule(new RemindTask(), 3000,2000);
-    }
-
-    class RemindTask extends TimerTask {
-        public void run() {
-            timeoutCallBack.timesup();
+    public synchronized void restart() {
+        if (pendingTask != null) {
+            pendingTask.cancel(false);
         }
+        pendingTask = scheduler.schedule(timeoutCallBack::timesup, 3000, TimeUnit.MILLISECONDS);
+    }
+
+    public synchronized void stop() {
+        if (pendingTask != null) {
+            pendingTask.cancel(false);
+            pendingTask = null;
+        }
+        scheduler.shutdownNow();
     }
 }

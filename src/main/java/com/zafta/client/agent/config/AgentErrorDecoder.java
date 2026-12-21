@@ -10,6 +10,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.awt.TrayIcon;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Handles HTTP 401/403 responses from QMS server by invalidating stale agent tokens
@@ -19,8 +20,21 @@ public class AgentErrorDecoder implements ErrorDecoder {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(AgentErrorDecoder.class);
 
+    private static final long NOTIFY_COOLDOWN_MS = 30_000L;
+
     private final AgentTokenService agentTokenService;
     private final ErrorDecoder defaultDecoder = new Default();
+    private final ConcurrentHashMap<Integer, Long> lastNotifiedByStatus = new ConcurrentHashMap<>();
+
+    private boolean shouldNotify(int status) {
+        long now = System.currentTimeMillis();
+        Long last = lastNotifiedByStatus.get(status);
+        if (last != null && (now - last) < NOTIFY_COOLDOWN_MS) {
+            return false;
+        }
+        lastNotifiedByStatus.put(status, now);
+        return true;
+    }
 
     public AgentErrorDecoder(AgentTokenService agentTokenService) {
         this.agentTokenService = agentTokenService;
@@ -38,7 +52,7 @@ public class AgentErrorDecoder implements ErrorDecoder {
                         status,
                         "Agent authentication required for " + methodKey,
                         request.httpMethod(),
-                        100L,
+                        System.currentTimeMillis() + 100L,
                         request
                 );
             }
@@ -48,20 +62,24 @@ public class AgentErrorDecoder implements ErrorDecoder {
 
         if (status == 403) {
             LOGGER.error("QMS server denied access (403 Forbidden) for {}", methodKey);
-            AppNotifier.notify(
-                    "عدم دسترسی",
-                    "باجه مجاز به انجام این عملیات نیست (کد 403).",
-                    TrayIcon.MessageType.ERROR
-            );
+            if (shouldNotify(403)) {
+                AppNotifier.notify(
+                        "عدم دسترسی",
+                        "باجه مجاز به انجام این عملیات نیست (کد 403).",
+                        TrayIcon.MessageType.ERROR
+                );
+            }
         }
 
         if (status == 429) {
             LOGGER.warn("QMS server rate-limited request (429 Too Many Requests) for {}", methodKey);
-            AppNotifier.notify(
-                    "محدودیت درخواست",
-                    "تعداد درخواست‌های ارسالی باجه بیش از حد مجاز است. لطفاً چند لحظه صبر کنید.",
-                    TrayIcon.MessageType.WARNING
-            );
+            if (shouldNotify(429)) {
+                AppNotifier.notify(
+                        "محدودیت درخواست",
+                        "تعداد درخواست‌های ارسالی باجه بیش از حد مجاز است. لطفاً چند لحظه صبر کنید.",
+                        TrayIcon.MessageType.WARNING
+                );
+            }
         }
 
         return defaultDecoder.decode(methodKey, response);

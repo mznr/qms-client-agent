@@ -1,7 +1,9 @@
 package com.zafta.client.agent.config;
 
 import com.zafta.client.agent.services.AgentTokenService;
+import feign.Request;
 import feign.RequestInterceptor;
+import feign.RetryableException;
 import feign.Retryer;
 import feign.codec.ErrorDecoder;
 import org.springframework.context.annotation.Bean;
@@ -9,6 +11,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpHeaders;
 
 import java.net.URI;
+import java.util.concurrent.TimeUnit;
 
 @Configuration
 public class FeignConfig {
@@ -57,8 +60,30 @@ public class FeignConfig {
     }
 
     @Bean
+    public Request.Options feignRequestOptions() {
+        return new Request.Options(3000L, TimeUnit.MILLISECONDS, 6000L, TimeUnit.MILLISECONDS, true);
+    }
+
+    @Bean
     public Retryer feignRetryer() {
-        // Max 2 attempts total (initial attempt + 1 re-authenticated retry on 401)
-        return new Retryer.Default(100L, 200L, 2);
+        // Max 2 attempts total: allow retry only on explicit 401 token-refresh or idempotent GET requests
+        return new Retryer() {
+            private final Retryer delegate = new Retryer.Default(100L, 200L, 2);
+
+            @Override
+            public void continueOrPropagate(RetryableException e) {
+                boolean isAuthRefresh = e.status() == 401;
+                boolean isIdempotentGet = e.method() == Request.HttpMethod.GET;
+                if (!isAuthRefresh && !isIdempotentGet) {
+                    throw e;
+                }
+                delegate.continueOrPropagate(e);
+            }
+
+            @Override
+            public Retryer clone() {
+                return feignRetryer();
+            }
+        };
     }
 }

@@ -60,11 +60,11 @@ public class QMSAgentService implements NativeKeyListener, StatusCodes {
         3) CTRL + DOWN          = Toggle Waiting State for the counter
         4) CTRL + LEFT          = Get Number of Waiting People In Queue
     */
-    private static boolean MASK_CONTROL = false;
-    private static boolean MASK_ARROW_RIGHT = false;
-    private static boolean MASK_ARROW_LEFT = false;
-    private static boolean MASK_ARROW_UP = false;
-    private static boolean MASK_ARROW_DOWN = false;
+    private volatile boolean MASK_CONTROL = false;
+    private volatile boolean MASK_ARROW_RIGHT = false;
+    private volatile boolean MASK_ARROW_LEFT = false;
+    private volatile boolean MASK_ARROW_UP = false;
+    private volatile boolean MASK_ARROW_DOWN = false;
 
 
 
@@ -77,12 +77,12 @@ public class QMSAgentService implements NativeKeyListener, StatusCodes {
         5) ALT + F1            =
         6) ALT + F2            =
     */
-    private static boolean MASK_ALT = false;
+    private volatile boolean MASK_ALT = false;
     /*private static boolean MASK_F1 = false;
     private static boolean MASK_F2 = false;*/
 
-    private boolean startGettingNumber;
-    private String numberStr = "";
+    private volatile boolean startGettingNumber;
+    private volatile String numberStr = "";
 
     private TimeoutSchedule timeoutSchedule;
     private Clock clock = Clock.systemUTC();
@@ -142,6 +142,22 @@ public class QMSAgentService implements NativeKeyListener, StatusCodes {
         this.heartbeatExecutor = executorService;
         // Schedule the heartbeat task to run every 10 seconds (adjust as needed)
         executorService.scheduleAtFixedRate(this::sendHeartbeat, 0, 5, TimeUnit.SECONDS);
+    }
+
+    @jakarta.annotation.PreDestroy
+    public void cleanup() {
+        if (heartbeatExecutor != null) {
+            heartbeatExecutor.shutdownNow();
+        }
+        if (timeoutSchedule != null) {
+            timeoutSchedule.stop();
+        }
+        try {
+            GlobalScreen.removeNativeKeyListener(this);
+            GlobalScreen.unregisterNativeHook();
+        } catch (Exception ex) {
+            LOGGER.debug("Native hook unregister warning: {}", ex.getMessage());
+        }
     }
 
     void sendHeartbeat() {
@@ -371,6 +387,8 @@ public class QMSAgentService implements NativeKeyListener, StatusCodes {
         MASK_ARROW_LEFT = false;
         MASK_ARROW_UP = false;
         MASK_ARROW_DOWN = false;
+        startGettingNumber = false;
+        numberStr = "";
         /*MASK_F1 = false;
         MASK_F2 = false;*/
     }

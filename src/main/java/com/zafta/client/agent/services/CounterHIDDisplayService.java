@@ -110,10 +110,28 @@ public class CounterHIDDisplayService implements HidServicesListener {
     public void cleanup() {
         try {
             TurnOff();
-        }catch (Exception ignored){
-
+        } catch (Exception ignored) {
         }
+        if (blinkTimeoutSchedule != null) {
+            blinkTimeoutSchedule.stop();
+        }
+        blinkingExecutor.shutdownNow();
         hidSyncExecutor.shutdownNow();
+        synchronized (hidLock) {
+            if (handle != null && handle.isOpen()) {
+                try {
+                    handle.close();
+                } catch (Exception ignored) {
+                }
+            }
+            handle = null;
+        }
+        if (hidServices != null) {
+            try {
+                hidServices.shutdown();
+            } catch (Exception ignored) {
+            }
+        }
     }
 
     public void enumerateHIDDevices() {
@@ -494,11 +512,15 @@ public class CounterHIDDisplayService implements HidServicesListener {
         }
     }
 
+    private final ExecutorService blinkingExecutor = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "qms-hid-blink");
+        t.setDaemon(true);
+        return t;
+    });
+
     public void startBlinking() {
-        ExecutorService executorService = Executors.newFixedThreadPool(1);
         LEDBlinkingRunnable runnable = new LEDBlinkingRunnable();
-        executorService.execute(runnable);
-        executorService.shutdown();
+        blinkingExecutor.execute(runnable);
     }
 
     public void blink(int numberOfBlinks, int delay) {

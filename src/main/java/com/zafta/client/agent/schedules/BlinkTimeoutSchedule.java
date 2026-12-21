@@ -1,28 +1,37 @@
 package com.zafta.client.agent.schedules;
 
-import java.util.Timer;
-import java.util.TimerTask;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 
 public class BlinkTimeoutSchedule {
-    private Timer timer;
-
-    private TimeoutCallBack timeoutCallBack;
-
+    private final ScheduledExecutorService scheduler;
+    private final TimeoutCallBack timeoutCallBack;
+    private ScheduledFuture<?> pendingTask;
 
     public BlinkTimeoutSchedule(TimeoutCallBack timeoutCallBack) {
         this.timeoutCallBack = timeoutCallBack;
-        this.timer = new Timer();
+        this.scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "qms-blink-timeout");
+            t.setDaemon(true);
+            return t;
+        });
     }
 
-    public void restart(int stayOnDuration){
-        timer.cancel();
-        timer = new Timer();
-        timer.schedule(new RemindTask(), stayOnDuration,2000);
-    }
-
-    class RemindTask extends TimerTask {
-        public void run() {
-            timeoutCallBack.timesup();
+    public synchronized void restart(int stayOnDuration) {
+        if (pendingTask != null) {
+            pendingTask.cancel(false);
         }
+        long delayMs = Math.max(0L, stayOnDuration);
+        pendingTask = scheduler.schedule(timeoutCallBack::timesup, delayMs, TimeUnit.MILLISECONDS);
+    }
+
+    public synchronized void stop() {
+        if (pendingTask != null) {
+            pendingTask.cancel(false);
+            pendingTask = null;
+        }
+        scheduler.shutdownNow();
     }
 }
