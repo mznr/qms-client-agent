@@ -277,7 +277,7 @@ function Invoke-SignJarFile {
         $tempLeafCer = Join-Path ([System.IO.Path]::GetTempPath()) ("zafta-leaf-" + [Guid]::NewGuid().ToString("N") + ".cer")
         if (-not [string]::IsNullOrWhiteSpace($rootCertFile) -and (Test-Path $rootCertFile)) {
             $tempTrust = Join-Path ([System.IO.Path]::GetTempPath()) ("zafta-trust-" + [Guid]::NewGuid().ToString("N") + ".p12")
-            $env:ZAFTA_TMP_TRUST_PASS = "zaftaPublicTrust123!"
+            $env:ZAFTA_TMP_TRUST_PASS = [Guid]::NewGuid().ToString("N")
             [System.IO.File]::WriteAllBytes($tempLeafCer, $Cred.Certificate.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Cert))
             $kt1 = & $invokeNative $keytool @("-importcert", "-noprompt", "-alias", "zafta-root", "-file", $rootCertFile, "-keystore", $tempTrust, "-storetype", "PKCS12", "-storepass:env", "ZAFTA_TMP_TRUST_PASS")
             if ($kt1.ExitCode -ne 0) {
