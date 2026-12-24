@@ -23,6 +23,27 @@ public final class DialogUtils {
         return result == 0;
     }
 
+    public static int showConfirmOptions(
+            Component parent,
+            String title,
+            String msg,
+            int messageType,
+            String... options) {
+        if (options == null || options.length == 0) {
+            return confirm(parent, title, msg) ? 0 : 1;
+        }
+        return JOptionPane.showOptionDialog(
+                parent,
+                msg,
+                title,
+                JOptionPane.DEFAULT_OPTION,
+                messageType,
+                null,
+                options,
+                options[0]
+        );
+    }
+
     public static void info(Component parent, String msg) {
         String[] options = {"متوجه شدم"};
         JOptionPane.showOptionDialog(

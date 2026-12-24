@@ -8,11 +8,11 @@ import com.zafta.client.agent.config.SettingsPasswordVaultService;
 import com.zafta.client.agent.models.counter.DisplayType;
 import com.zafta.client.agent.services.AgentTokenService;
 import com.zafta.client.agent.services.ClientServiceRunner;
-import com.zafta.client.agent.services.CounterHIDDisplayService;
 import com.zafta.client.agent.services.QMSAgentService;
 import com.zafta.client.agent.system.AppMetadata;
 import com.zafta.client.agent.system.ConsoleRedirect;
 import com.zafta.client.agent.system.SingleInstanceLock;
+import com.zafta.client.agent.ui.dialogs.AgentSettingsOutcome;
 import com.zafta.client.agent.ui.dialogs.ConfigDialog;
 import com.zafta.client.agent.ui.dialogs.DialogUtils;
 import com.zafta.client.agent.ui.dialogs.HelpDialog;
@@ -42,6 +42,9 @@ public class MainFrame {
     private JPanel consoleHeader;
     private JLabel consoleTitleLabel;
     private JPanel statusBarPanel;
+    private JPanel restartBannerPanel;
+    private JLabel restartBannerLabel;
+    private JButton restartNowBtn;
     private JPanel actionBarPanel;
 
     private JPanel authPill;
@@ -59,6 +62,7 @@ public class MainFrame {
 
     private AppNotifier.AuthStatus lastAuthStatus = AppNotifier.AuthStatus.UNINITIALIZED;
     private AppNotifier.ConnectionStatus lastConnStatus = AppNotifier.ConnectionStatus.UNINITIALIZED;
+    private volatile boolean restartPending = false;
 
     private final SettingsPasswordVaultService settingsPasswordService = new SettingsPasswordVaultService();
     private final AgentCredentialVaultService credentialVaultService = new AgentCredentialVaultService();
@@ -87,6 +91,7 @@ public class MainFrame {
         topStack.setOpaque(false);
         topStack.add(createHeaderPanel());
         topStack.add(createStatusStrip());
+        topStack.add(createRestartBanner());
         root.add(topStack, BorderLayout.NORTH);
 
         // Center: Sleek Modern Console Card
@@ -259,6 +264,57 @@ public class MainFrame {
         statusBarPanel.add(authPill);
         statusBarPanel.add(connectionPill);
         return statusBarPanel;
+    }
+
+    private JPanel createRestartBanner() {
+        restartBannerPanel = new JPanel(new BorderLayout(10, 0));
+        restartBannerPanel.setOpaque(true);
+        restartBannerPanel.setVisible(restartPending);
+
+        restartBannerLabel = new JLabel(
+                "تغییرات ذخیره شده برای اعمال کامل نیازمند راه‌اندازی مجدد برنامه هستند.",
+                SwingConstants.RIGHT
+        );
+        restartBannerLabel.setFont(AppFonts.PERSIAN_BOLD.deriveFont(12f));
+
+        restartNowBtn = new JButton("بستن برنامه برای راه‌اندازی مجدد");
+        restartNowBtn.setFont(AppFonts.PERSIAN_BOLD.deriveFont(11.5f));
+        restartNowBtn.setFocusPainted(false);
+        restartNowBtn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        restartNowBtn.addActionListener(e -> shutdownForRestart());
+
+        JPanel leftWrap = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        leftWrap.setOpaque(false);
+        leftWrap.add(restartNowBtn);
+
+        restartBannerPanel.add(leftWrap, BorderLayout.WEST);
+        restartBannerPanel.add(restartBannerLabel, BorderLayout.CENTER);
+        return restartBannerPanel;
+    }
+
+    private void setRestartPending(boolean pending) {
+        this.restartPending = pending;
+        if (restartBannerPanel != null) {
+            restartBannerPanel.setVisible(pending);
+            restartBannerPanel.revalidate();
+            restartBannerPanel.repaint();
+        }
+        frame.revalidate();
+        frame.repaint();
+    }
+
+    private void shutdownForRestart() {
+        try {
+            ConfigurableApplicationContext ctx = ClientAgentApplication.getContext();
+            if (ctx != null && ctx.isActive()) {
+                ctx.close();
+            }
+        } catch (Exception ignored) {
+            // Proceed with clean GUI shutdown
+        }
+        SingleInstanceLock.release();
+        frame.dispose();
+        System.exit(0);
     }
 
     private JPanel createRoundedPill(JLabel content) {
@@ -489,54 +545,92 @@ public class MainFrame {
             new ConfigDialog(
                     frame,
                     credentialVaultService,
+                    this.restartPending,
                     updated -> {
                         boolean liveReloadApplied = false;
-                        try {
-                            ConfigurableApplicationContext ctx = ClientAgentApplication.getContext();
-                            if (ctx != null && ctx.isActive()) {
-                                int newCounterId = Integer.parseInt(updated.getCounterId());
-                                ctx.getBean(AgentRuntimeSettingsService.class).applyRuntimeUpdate(
-                                        newCounterId,
-                                        updated.getServerUrl(),
-                                        updated.getClientId(),
-                                        updated.getClientSecret()
-                                );
-                                if (updated.isCounterIdChanged()) {
-                                    ctx.getBean(CounterHIDDisplayService.class).updateCounterId(newCounterId);
-                                }
-                                if (updated.isServerUrlChanged() || updated.isCredentialsUpdated()) {
-                                    ctx.getBean(AgentTokenService.class).reloadConfiguration(
-                                            updated.isServerUrlChanged() ? updated.getServerUrl() : null,
+                        if (!updated.isCounterIdChanged()) {
+                            try {
+                                ConfigurableApplicationContext ctx = ClientAgentApplication.getContext();
+                                if (ctx != null && ctx.isActive()) {
+                                    int newCounterId = Integer.parseInt(updated.getCounterId());
+                                    ctx.getBean(AgentRuntimeSettingsService.class).applyRuntimeUpdate(
+                                            newCounterId,
+                                            updated.getServerUrl(),
                                             updated.getClientId(),
                                             updated.getClientSecret()
                                     );
+                                    if (updated.isServerUrlChanged() || updated.isCredentialsUpdated()) {
+                                        ctx.getBean(AgentTokenService.class).reloadConfiguration(
+                                                updated.isServerUrlChanged() ? updated.getServerUrl() : null,
+                                                updated.getClientId(),
+                                                updated.getClientSecret()
+                                        );
+                                    }
+                                    ctx.getBean(QMSAgentService.class).reloadRuntimeConfiguration(
+                                            newCounterId,
+                                            updated.isServerUrlChanged()
+                                    );
+                                    liveReloadApplied = true;
                                 }
-                                ctx.getBean(QMSAgentService.class).reloadRuntimeConfiguration(
-                                        newCounterId,
-                                        updated.isCounterIdChanged() || updated.isServerUrlChanged()
-                                );
-                                liveReloadApplied = true;
+                            } catch (Exception ignored) {
+                                // Credentials/settings are already persisted in DPAPI vault for next boot.
+                            } finally {
+                                updated.setClientSecret(null);
                             }
-                        } catch (Exception ignored) {
-                            // Credentials/settings are already persisted in DPAPI vault for next boot.
-                        } finally {
+                        } else {
                             updated.setClientSecret(null);
                         }
 
-                        if (updated.getCounterId() != null && !updated.getCounterId().isBlank() && counterBadgeLabel != null) {
-                            counterBadgeLabel.setText("باجه " + updated.getCounterId().trim());
-                        }
-                        AppNotifier.notify(
-                                "ذخیره",
-                                liveReloadApplied
-                                        ? "تنظیمات و اعتبارنامه با امنیت DPAPI ذخیره و به صورت زنده اعمال شد"
-                                        : "تنظیمات با امنیت DPAPI ذخیره شد",
-                                TrayIcon.MessageType.INFO
+                        AgentSettingsOutcome outcome = AgentSettingsOutcome.evaluate(
+                                updated.isCounterIdChanged(),
+                                updated.isServerUrlChanged(),
+                                updated.isCredentialsUpdated(),
+                                liveReloadApplied,
+                                this.restartPending
                         );
-                        if (!liveReloadApplied && (updated.isCounterIdChanged() || updated.isServerUrlChanged())) {
-                            DialogUtils.info(
+
+                        switch (outcome) {
+                            case RESTART_REQUIRED -> {
+                                setRestartPending(true);
+                                if (updated.getCounterId() != null && !updated.getCounterId().isBlank() && counterBadgeLabel != null) {
+                                    counterBadgeLabel.setText("باجه " + updated.getCounterId().trim() + " (در انتظار ری‌استارت)");
+                                }
+                                AppNotifier.notify(
+                                        "نیاز به راه‌اندازی مجدد",
+                                        "تغییرات ذخیره شد؛ برای اعمال کامل برنامه را مجدداً اجرا نمایید.",
+                                        TrayIcon.MessageType.WARNING
+                                );
+                                int choice = DialogUtils.showConfirmOptions(
+                                        frame,
+                                        "نیاز به راه‌اندازی مجدد",
+                                        "تغییرات با موفقیت ذخیره شد.\n"
+                                                + "برای اعمال کامل این تغییرات (از جمله تغییر شناسه باجه یا راه‌اندازی سرویس)، برنامه باید بسته شده و مجدداً اجرا شود.\n"
+                                                + "آیا اکنون برنامه بسته شود؟",
+                                        JOptionPane.WARNING_MESSAGE,
+                                        "بستن برنامه اکنون",
+                                        "بعداً انجام می‌دهم"
+                                );
+                                if (choice == 0) {
+                                    shutdownForRestart();
+                                }
+                            }
+                            case LIVE_RELOAD_APPLIED -> {
+                                if (updated.getCounterId() != null && !updated.getCounterId().isBlank() && counterBadgeLabel != null) {
+                                    counterBadgeLabel.setText("باجه " + updated.getCounterId().trim());
+                                }
+                                AppNotifier.notify(
+                                        "ذخیره",
+                                        "تنظیمات و اعتبارنامه با امنیت DPAPI ذخیره و به صورت زنده اعمال شد",
+                                        TrayIcon.MessageType.INFO
+                                );
+                                DialogUtils.info(
+                                        frame,
+                                        "تنظیمات با موفقیت ذخیره و بدون نیاز به راه‌اندازی مجدد به صورت زنده اعمال شد."
+                                );
+                            }
+                            case NO_CHANGES -> DialogUtils.info(
                                     frame,
-                                    "تنظیمات ذخیره شد. برای اعمال کامل، برنامه را یکبار بسته و مجدداً اجرا نمایید."
+                                    "تغییری در تنظیمات ایجاد نشد."
                             );
                         }
                     }
@@ -554,6 +648,19 @@ public class MainFrame {
 
         statusBarPanel.setBackground(AppTheme.surface());
         statusBarPanel.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, AppTheme.border()));
+
+        if (restartBannerPanel != null) {
+            Color warnBg = dark ? AppTheme.WARNING_DARK_BG : AppTheme.WARNING_LIGHT_BG;
+            Color warnFg = dark ? AppTheme.WARNING_TEXT_DARK : new Color(0x92400E);
+            restartBannerPanel.setBackground(warnBg);
+            restartBannerPanel.setBorder(BorderFactory.createCompoundBorder(
+                    BorderFactory.createMatteBorder(0, 0, 1, 0, AppTheme.WARNING),
+                    BorderFactory.createEmptyBorder(6, 14, 6, 14)
+            ));
+            restartBannerLabel.setForeground(warnFg);
+            restartNowBtn.setBackground(AppTheme.WARNING);
+            restartNowBtn.setForeground(AppTheme.MIDNIGHT);
+        }
 
         consoleCard.setBackground(AppTheme.surface());
         consoleCard.setBorder(BorderFactory.createLineBorder(AppTheme.border(), 1, true));

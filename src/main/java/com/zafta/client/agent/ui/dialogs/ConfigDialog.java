@@ -32,6 +32,7 @@ public class ConfigDialog extends JDialog {
 
     private final AgentCredentialVaultService vaultService;
     private final Consumer<ApplicationSettings> onSave;
+    private final boolean restartAlreadyPending;
     private String initialCounterId = "";
     private String initialServerUrl = "http://localhost:6600";
     private String initialClientId = "";
@@ -43,7 +44,7 @@ public class ConfigDialog extends JDialog {
             JFrame parent,
             Consumer<ApplicationSettings> onSave
     ) {
-        this(parent, new AgentCredentialVaultService(), onSave);
+        this(parent, new AgentCredentialVaultService(), false, onSave);
     }
 
     public ConfigDialog(
@@ -51,8 +52,18 @@ public class ConfigDialog extends JDialog {
             AgentCredentialVaultService vaultService,
             Consumer<ApplicationSettings> onSave
     ) {
+        this(parent, vaultService, false, onSave);
+    }
+
+    public ConfigDialog(
+            JFrame parent,
+            AgentCredentialVaultService vaultService,
+            boolean restartAlreadyPending,
+            Consumer<ApplicationSettings> onSave
+    ) {
         super(parent, "تنظیمات سامانه", true);
         this.vaultService = vaultService;
+        this.restartAlreadyPending = restartAlreadyPending;
         this.onSave = onSave;
 
         initUI();
@@ -80,9 +91,10 @@ public class ConfigDialog extends JDialog {
         form.add(counterIdField, c);
 
         c.gridx = 1; c.weightx = 0.0;
-        JLabel counterIdLabel = new JLabel("شناسه باجه:", SwingConstants.RIGHT);
+        JLabel counterIdLabel = new JLabel("شناسه باجه (نیازمند ری‌استارت):", SwingConstants.RIGHT);
         counterIdLabel.setFont(labelFont);
         counterIdLabel.setForeground(labelColor);
+        counterIdLabel.setToolTipText("تغییر شناسه باجه برای همگام‌سازی نمایشگر و سرویس نیازمند راه‌اندازی مجدد است");
         form.add(counterIdLabel, c);
 
         // Server URL
@@ -161,6 +173,32 @@ public class ConfigDialog extends JDialog {
         JPanel body = new JPanel(new BorderLayout(0, 8));
         body.setBackground(AppTheme.bg());
         body.setBorder(BorderFactory.createEmptyBorder(14, 18, 4, 18));
+
+        JLabel behaviorNote = new JLabel(
+                restartAlreadyPending
+                        ? "<html><div style='text-align:right;width:360px;'><b>توجه:</b> تغییرات قبلی هنوز با راه‌اندازی مجدد برنامه اعمال نشده‌اند. تغییر آدرس سرور و اعتبارنامه فوری است ولی تغییر شناسه باجه نیازمند راه‌اندازی مجدد برنامه می‌باشد.</div></html>"
+                        : "<html><div style='text-align:right;width:360px;'>تغییر آدرس سرور و اعتبارنامه بلافاصله اعمال می‌شود؛ تغییر <b>شناسه باجه</b> نیازمند راه‌اندازی مجدد برنامه است.</div></html>",
+                SwingConstants.RIGHT
+        );
+        behaviorNote.setFont(AppFonts.PERSIAN.deriveFont(11.5f));
+        behaviorNote.setOpaque(true);
+        if (restartAlreadyPending) {
+            behaviorNote.setBackground(AppTheme.isDark() ? AppTheme.WARNING_DARK_BG : AppTheme.WARNING_LIGHT_BG);
+            behaviorNote.setForeground(AppTheme.isDark() ? AppTheme.WARNING_TEXT_DARK : new Color(0x92400E));
+            behaviorNote.setBorder(BorderFactory.createCompoundBorder(
+                    BorderFactory.createLineBorder(AppTheme.WARNING),
+                    BorderFactory.createEmptyBorder(8, 10, 8, 10)
+            ));
+        } else {
+            behaviorNote.setBackground(AppTheme.elevated());
+            behaviorNote.setForeground(AppTheme.textMuted());
+            behaviorNote.setBorder(BorderFactory.createCompoundBorder(
+                    BorderFactory.createLineBorder(AppTheme.border()),
+                    BorderFactory.createEmptyBorder(8, 10, 8, 10)
+            ));
+        }
+        body.add(behaviorNote, BorderLayout.NORTH);
+
         JPanel card = new JPanel(new BorderLayout());
         card.setBackground(AppTheme.surface());
         card.setBorder(BorderFactory.createCompoundBorder(
@@ -327,10 +365,14 @@ public class ConfigDialog extends JDialog {
         boolean counterIdChanged = !counterId.equals(this.initialCounterId);
         boolean serverUrlChanged = !fullUrl.equals(this.initialServerUrl);
 
+        String confirmMsg = counterIdChanged
+                ? "تغییر شناسه باجه برای اعمال کامل نیازمند راه‌اندازی مجدد برنامه است.\nآیا نسبت به ذخیره تنظیمات جدید اطمینان دارید؟"
+                : "آیا نسبت به اعمال تنظیمات جدید بر روی نرم افزار اطمینان دارید؟";
+
         boolean confirmed = DialogUtils.confirm(
                 this,
                 "تأیید تغییرات",
-                "آیا نسبت به اعمال تنظیمات جدید بر روی نرم افزار اطمینان دارید؟"
+                confirmMsg
         );
 
         if (!confirmed) {
