@@ -23,4 +23,5 @@ public class CounterHeartbeatSyncPayload {
     private boolean hasPendingHidSync;
     private boolean hasPendingIdChange;
     private boolean hasPendingTestDisplay;
+    private boolean branchOnlineEnabled;
 }

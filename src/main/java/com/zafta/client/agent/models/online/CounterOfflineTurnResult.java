@@ -28,5 +28,7 @@ public class CounterOfflineTurnResult {
     private String verificationMode;
     private boolean printerFallbackUsed;
     private boolean queuedForCentralSync;
+    @Builder.Default
+    private boolean serviceHandledByThisCounter = true;
     private String message;
 }

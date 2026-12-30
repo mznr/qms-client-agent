@@ -144,7 +144,7 @@ public class QMSAgentService implements NativeKeyListener, StatusCodes {
         if (!ensureAuthenticatedForShortcut()) {
             return java.util.Collections.emptyList();
         }
-        ResponseMessage resp = qmsClient.listOnlineServices();
+        ResponseMessage resp = qmsClient.listOnlineServices(this.counterId);
         markServerConnected();
         if (resp == null || !resp.isSucceed() || resp.getPayload() == null) {
             return java.util.Collections.emptyList();
@@ -205,6 +205,23 @@ public class QMSAgentService implements NativeKeyListener, StatusCodes {
             }
         }
         return sb.toString().trim();
+    }
+
+    public static boolean isValidIranianNationalId(String raw) {
+        String normalized = normalizeCounterInput(raw).replaceAll("[\\s-]+", "");
+        if (!normalized.matches("\\d{10}")) {
+            return false;
+        }
+        if (normalized.chars().distinct().count() == 1) {
+            return false;
+        }
+        int check = normalized.charAt(9) - '0';
+        int sum = 0;
+        for (int i = 0; i < 9; i++) {
+            sum += (normalized.charAt(i) - '0') * (10 - i);
+        }
+        int rem = sum % 11;
+        return rem < 2 ? check == rem : check == (11 - rem);
     }
 
     void setClockForTesting(Clock clock) {
@@ -270,6 +287,7 @@ public class QMSAgentService implements NativeKeyListener, StatusCodes {
                         CounterHeartbeatSyncPayload.class
                 );
                 if (syncPayload != null) {
+                    AppNotifier.updateBranchOnlineEnabled(syncPayload.isBranchOnlineEnabled());
                     AppNotifier.updateCounterDisplayInfo(
                             syncPayload.getDisplayType(),
                             syncPayload.getCurrentDisplayId()

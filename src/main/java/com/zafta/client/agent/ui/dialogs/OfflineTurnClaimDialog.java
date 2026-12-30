@@ -13,6 +13,10 @@ import com.zafta.client.agent.ui.theme.VectorIcons;
 
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
+import javax.swing.text.AbstractDocument;
+import javax.swing.text.AttributeSet;
+import javax.swing.text.BadLocationException;
+import javax.swing.text.DocumentFilter;
 import java.awt.*;
 import java.util.ArrayList;
 import java.util.List;
@@ -32,6 +36,7 @@ public class OfflineTurnClaimDialog extends JDialog {
 
     private final JTextField turnRefField = new JTextField(16);
     private final JTextField nationalIdField = new JTextField(14);
+    private final JLabel serviceLabel = createRightLabel("انتخاب خدمت نوبت (مطابق پیامک مشتری):");
     private final JComboBox<ServiceChoice> serviceCombo = new JComboBox<>();
 
     private final JButton startServingBtn = new JButton("شروع خدمت (ثبت مستقیم)");
@@ -42,6 +47,9 @@ public class OfflineTurnClaimDialog extends JDialog {
 
     private final JLabel feedbackLabel = new JLabel(" ", SwingConstants.RIGHT);
     private final List<OnlineTurnLookupItem> loadedItems = new ArrayList<>();
+    private final List<OnlineServiceOption> availableServices = new ArrayList<>();
+    private boolean matchedCachedTurn = false;
+    private boolean serviceSelectorVisible = false;
 
     public OfflineTurnClaimDialog(JFrame parent, QMSAgentService agentService) {
         super(parent, "مدیریت نوبت اینترنتی / کد پیگیری (TK)", true);
@@ -166,21 +174,23 @@ public class OfflineTurnClaimDialog extends JDialog {
         c.gridy = 2;
         c.gridx = 1;
         c.weightx = 0.0;
-        card.add(createRightLabel("کد ملی مشتری (الزامی برای تأیید آفلاین):"), c);
+        card.add(createRightLabel("کد ملی مشتری (۱۰ رقمی، الزامی برای تأیید آفلاین):"), c);
         c.gridx = 0;
         c.weightx = 1.0;
         nationalIdField.setFont(AppFonts.PERSIAN.deriveFont(13f));
+        nationalIdField.setToolTipText("فقط ۱۰ رقم کد ملی معتبر مجاز است");
+        ((AbstractDocument) nationalIdField.getDocument()).setDocumentFilter(new NationalIdDigitsDocumentFilter());
         card.add(nationalIdField, c);
 
         c.gridy = 3;
         c.gridx = 1;
         c.weightx = 0.0;
-        card.add(createRightLabel("خدمت (در صورت عدم کش در شعبه):"), c);
+        card.add(serviceLabel, c);
         c.gridx = 0;
         c.weightx = 1.0;
         serviceCombo.setFont(AppFonts.PERSIAN.deriveFont(12.5f));
-        serviceCombo.addItem(new ServiceChoice(null, "خودکار (بر اساس نوبت ثبت‌شده)"));
         card.add(serviceCombo, c);
+        setServiceSelectorVisible(false);
 
         JPanel actionRow = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 4));
         actionRow.setOpaque(false);
@@ -255,15 +265,27 @@ public class OfflineTurnClaimDialog extends JDialog {
         button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
     }
 
+    private void setServiceSelectorVisible(boolean visible) {
+        this.serviceSelectorVisible = visible;
+        serviceLabel.setVisible(visible);
+        serviceCombo.setVisible(visible);
+        if (getContentPane() != null) {
+            getContentPane().revalidate();
+            getContentPane().repaint();
+        }
+    }
+
     private void applySelectedLookupItem(OnlineTurnLookupItem item) {
         if (item == null) {
             return;
         }
+        matchedCachedTurn = true;
+        setServiceSelectorVisible(false);
         if (item.getTurnRefCode() != null) {
             turnRefField.setText(item.getTurnRefCode());
         }
         if (item.getNationalId() != null) {
-            nationalIdField.setText(item.getNationalId());
+            nationalIdField.setText(QMSAgentService.normalizeCounterInput(item.getNationalId()));
         }
         if (item.getServiceId() != null) {
             for (int i = 0; i < serviceCombo.getItemCount(); i++) {
@@ -287,10 +309,23 @@ public class OfflineTurnClaimDialog extends JDialog {
             protected void done() {
                 try {
                     List<OnlineServiceOption> services = get();
-                    if (services != null) {
-                        for (OnlineServiceOption opt : services) {
-                            serviceCombo.addItem(new ServiceChoice(opt.getId(), opt.getTitle()));
+                    availableServices.clear();
+                    serviceCombo.removeAllItems();
+                    if (services != null && !services.isEmpty()) {
+                        availableServices.addAll(services);
+                        if (services.size() > 1) {
+                            serviceCombo.addItem(new ServiceChoice(null, "لطفاً خدمت نوبت را انتخاب کنید..."));
                         }
+                        for (OnlineServiceOption opt : services) {
+                            String sid = opt.getId() != null && !opt.getId().isBlank() ? opt.getId() : opt.getServiceId();
+                            String label = opt.getTitle() != null ? opt.getTitle() : sid;
+                            if (!opt.isAssignedToCounter()) {
+                                label = label + " (سایر باجه‌ها)";
+                            }
+                            serviceCombo.addItem(new ServiceChoice(sid, label));
+                        }
+                    } else {
+                        serviceCombo.addItem(new ServiceChoice(null, "هیچ خدمت آنلاینی در شعبه یافت نشد"));
                     }
                 } catch (Exception ignored) {
                 }
@@ -322,7 +357,8 @@ public class OfflineTurnClaimDialog extends JDialog {
                     loadedItems.clear();
                     tableModel.setRowCount(0);
                     if (items == null || items.isEmpty()) {
-                        setFeedback("نوبتی در حافظه امروز شعبه یافت نشد؛ می‌توانید با وارد کردن کد پیگیری و کد ملی به صورت آفلاین اقدام کنید.", AppTheme.WARNING);
+                        matchedCachedTurn = false;
+                        setFeedback("نوبتی در حافظه امروز شعبه یافت نشد؛ کد پیگیری ۹ کاراکتری (TK-...) و کد ملی معتبر مشتری را وارد کنید.", AppTheme.WARNING);
                         if (query.toUpperCase().startsWith("TK-")) {
                             turnRefField.setText(query.toUpperCase());
                         } else if (query.matches("\\d{10}")) {
@@ -356,11 +392,47 @@ public class OfflineTurnClaimDialog extends JDialog {
 
     private void submitAction(ActionMode mode) {
         String refCode = QMSAgentService.normalizeCounterInput(turnRefField.getText()).toUpperCase();
-        String nationalId = QMSAgentService.normalizeCounterInput(nationalIdField.getText());
+        String nationalId = QMSAgentService.normalizeCounterInput(nationalIdField.getText()).replaceAll("[\\s-]+", "");
         ServiceChoice selectedService = (ServiceChoice) serviceCombo.getSelectedItem();
 
         if (refCode.isBlank() && nationalId.isBlank()) {
             setFeedback("کد پیگیری (TK) یا کد ملی را وارد نمایید.", AppTheme.WARNING);
+            return;
+        }
+        if (!nationalId.isBlank() && !QMSAgentService.isValidIranianNationalId(nationalId)) {
+            setFeedback("کد ملی واردشده معتبر نیست؛ کد ملی باید ۱۰ رقمی و دارای رقم کنترل صحیح باشد.", AppTheme.DANGER);
+            nationalIdField.requestFocusInWindow();
+            return;
+        }
+
+        boolean matchesAnyLoaded = loadedItems.stream().anyMatch(item ->
+                (item.getTurnRefCode() != null && item.getTurnRefCode().equalsIgnoreCase(refCode))
+                        || (item.getTurnId() != null && item.getTurnId().equalsIgnoreCase(refCode))
+        );
+        if (!matchesAnyLoaded) {
+            matchedCachedTurn = false;
+        }
+
+        if (!matchedCachedTurn && nationalId.isBlank()) {
+            setFeedback("برای ثبت نوبت همگام‌سازی‌نشده، وارد کردن کد ملی ۱۰ رقمی مشتری الزامی است.", AppTheme.WARNING);
+            nationalIdField.requestFocusInWindow();
+            return;
+        }
+
+        String selectedServiceId = selectedService != null ? selectedService.id() : null;
+        if (matchedCachedTurn) {
+            selectedServiceId = loadedItems.stream()
+                    .filter(item -> item.getTurnRefCode() != null && item.getTurnRefCode().equalsIgnoreCase(refCode))
+                    .map(OnlineTurnLookupItem::getServiceId)
+                    .filter(id -> id != null && !id.isBlank())
+                    .findFirst()
+                    .orElse(selectedServiceId);
+        } else if (mode == ActionMode.ISSUE_QUEUE_NUMBER && (selectedServiceId == null || selectedServiceId.isBlank())) {
+            if (!serviceSelectorVisible) {
+                setServiceSelectorVisible(true);
+            }
+            setFeedback("نوبت در حافظه شعبه نیست؛ لطفاً خدمت درج‌شده در پیامک مشتری را انتخاب و مجدداً دکمه صدور شماره صف را بزنید.", AppTheme.WARNING);
+            serviceCombo.requestFocusInWindow();
             return;
         }
 
@@ -368,7 +440,7 @@ public class OfflineTurnClaimDialog extends JDialog {
                 .counterId(agentService.getCounterId())
                 .turnRefCode(refCode.isBlank() ? null : refCode)
                 .nationalId(nationalId.isBlank() ? null : nationalId)
-                .serviceId(selectedService != null ? selectedService.id() : null)
+                .serviceId(selectedServiceId)
                 .mode(mode)
                 .build();
 
@@ -394,7 +466,7 @@ public class OfflineTurnClaimDialog extends JDialog {
                             : "";
                     String msg = (result.getMessage() != null ? result.getMessage() : "عملیات انجام شد")
                             + numText + syncText;
-                    setFeedback(msg, AppTheme.SUCCESS);
+                    setFeedback(msg, result.isServiceHandledByThisCounter() ? AppTheme.SUCCESS : AppTheme.WARNING);
                     DialogUtils.info(OfflineTurnClaimDialog.this, msg);
                 } catch (Exception ex) {
                     Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
@@ -452,6 +524,33 @@ public class OfflineTurnClaimDialog extends JDialog {
         @Override
         public String toString() {
             return title != null ? title : "";
+        }
+    }
+
+    /**
+     * Restricts input strictly to ASCII digits (normalizing Persian/Arabic numerals, max 10 digits).
+     */
+    private static final class NationalIdDigitsDocumentFilter extends DocumentFilter {
+        @Override
+        public void insertString(FilterBypass fb, int offset, String string, AttributeSet attr)
+                throws BadLocationException {
+            replace(fb, offset, 0, string, attr);
+        }
+
+        @Override
+        public void replace(FilterBypass fb, int offset, int length, String text, AttributeSet attrs)
+                throws BadLocationException {
+            String sanitized = QMSAgentService.normalizeCounterInput(text).replaceAll("[^0-9]", "");
+            String current = fb.getDocument().getText(0, fb.getDocument().getLength());
+            String next = current.substring(0, offset) + sanitized + current.substring(offset + length);
+            if (next.length() <= 10) {
+                super.replace(fb, offset, length, sanitized, attrs);
+            } else {
+                int remaining = 10 - (current.length() - length);
+                if (remaining > 0 && sanitized.length() > remaining) {
+                    super.replace(fb, offset, length, sanitized.substring(0, remaining), attrs);
+                }
+            }
         }
     }
 }

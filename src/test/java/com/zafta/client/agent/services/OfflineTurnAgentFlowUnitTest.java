@@ -38,6 +38,11 @@ class OfflineTurnAgentFlowUnitTest {
         assertThat(QMSAgentService.normalizeCounterInput("TK-\u06F7F9A2C-\u0668H\u06F3"))
                 .isEqualTo("TK-7F9A2C-8H3");
         assertThat(QMSAgentService.normalizeCounterInput(null)).isEmpty();
+        assertThat(QMSAgentService.isValidIranianNationalId("0010017712")).isTrue();
+        assertThat(QMSAgentService.isValidIranianNationalId("\u06F0\u06F0\u06F1\u06F0\u06F0\u06F1\u06F7\u06F7\u06F1\u06F2")).isTrue();
+        assertThat(QMSAgentService.isValidIranianNationalId("0000000000")).isFalse();
+        assertThat(QMSAgentService.isValidIranianNationalId("1111111111")).isFalse();
+        assertThat(QMSAgentService.isValidIranianNationalId("12345abcde")).isFalse();
     }
 
     @Test
@@ -70,9 +75,13 @@ class OfflineTurnAgentFlowUnitTest {
         assertThat(found.get(0).getTurnRefCode()).isEqualTo("TK-7F9A2C-8H3");
         assertThat(found.get(0).getInvocationNumber()).isEqualTo(105);
 
-        OnlineServiceOption svcOpt = OnlineServiceOption.builder().id("svc-1").title("افتتاح حساب").build();
-        when(qmsClient.listOnlineServices()).thenReturn(new ResponseMessage(true, 1000, "OK", List.of(svcOpt)));
+        OnlineServiceOption svcOpt = OnlineServiceOption.builder().id("svc-1").serviceId("svc-1").title("افتتاح حساب").assignedToCounter(true).build();
+        when(qmsClient.listOnlineServices(4)).thenReturn(new ResponseMessage(true, 1000, "OK", List.of(svcOpt)));
         assertThat(agentService.listOnlineServices()).hasSize(1);
+
+        OnlineServiceOption aliased = new ObjectMapper().readValue("{\"serviceId\":\"svc-alias\",\"title\":\"خدمت تست\",\"assignedToCounter\":false}", OnlineServiceOption.class);
+        assertThat(aliased.getId()).isEqualTo("svc-alias");
+        assertThat(aliased.isAssignedToCounter()).isFalse();
 
         CounterOfflineTurnResult offlineResult = CounterOfflineTurnResult.builder()
                 .turnId("turn-1")

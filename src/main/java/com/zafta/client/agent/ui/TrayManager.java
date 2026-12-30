@@ -17,8 +17,13 @@ public class TrayManager {
     private static final Logger LOGGER = LoggerFactory.getLogger(TrayManager.class);
 
     private TrayIcon trayIcon;
+    private PopupMenu trayPopupMenu;
+    private MenuItem offlineItem;
+    private MenuItem exitItem;
     private final JFrame frame;
     private Runnable offlineTurnAction;
+    private boolean offlineTurnVisible = false;
+    private boolean offlineTurnEnabled = false;
     private AppNotifier.AuthStatus lastAuthStatus = AppNotifier.AuthStatus.UNINITIALIZED;
     private AppNotifier.ConnectionStatus lastConnectionStatus = AppNotifier.ConnectionStatus.UNINITIALIZED;
 
@@ -38,11 +43,11 @@ public class TrayManager {
 
         try {
             SystemTray tray = SystemTray.getSystemTray();
-            PopupMenu menu = new PopupMenu();
+            trayPopupMenu = new PopupMenu();
 
             MenuItem openItem = new MenuItem("Show");
-            MenuItem offlineItem = new MenuItem("Offline Turn (TK)");
-            MenuItem exitItem = new MenuItem("Exit");
+            offlineItem = new MenuItem("Offline Turn (TK)");
+            exitItem = new MenuItem("Exit");
 
             openItem.addActionListener(e -> restoreFrame());
             offlineItem.addActionListener(e -> {
@@ -52,15 +57,18 @@ public class TrayManager {
             });
             exitItem.addActionListener(e -> exitApplication());
 
-            menu.add(openItem);
-            menu.add(offlineItem);
-            menu.add(exitItem);
+            offlineItem.setEnabled(offlineTurnEnabled);
+            trayPopupMenu.add(openItem);
+            if (offlineTurnVisible) {
+                trayPopupMenu.add(offlineItem);
+            }
+            trayPopupMenu.add(exitItem);
 
             Image image = ImageIO.read(
                     Objects.requireNonNull(getClass().getResource("/zafta_logo.png"))
             );
 
-            trayIcon = new TrayIcon(image, "Zafta QMS System", menu);
+            trayIcon = new TrayIcon(image, "Zafta QMS System", trayPopupMenu);
             trayIcon.setImageAutoSize(true);
             trayIcon.setToolTip("سامانه فراخوان باجه شرکت زفتا");
 
@@ -100,6 +108,28 @@ public class TrayManager {
         }
         this.lastConnectionStatus = status;
         refreshToolTip();
+    }
+
+    public void setOfflineTurnAvailability(boolean visible, boolean enabled) {
+        this.offlineTurnVisible = visible;
+        this.offlineTurnEnabled = visible && enabled;
+        if (offlineItem == null || trayPopupMenu == null) {
+            return;
+        }
+        offlineItem.setEnabled(this.offlineTurnEnabled);
+        boolean present = false;
+        for (int i = 0; i < trayPopupMenu.getItemCount(); i++) {
+            if (trayPopupMenu.getItem(i) == offlineItem) {
+                present = true;
+                break;
+            }
+        }
+        if (visible && !present) {
+            int insertIdx = Math.max(0, trayPopupMenu.getItemCount() - 1);
+            trayPopupMenu.insert(offlineItem, insertIdx);
+        } else if (!visible && present) {
+            trayPopupMenu.remove(offlineItem);
+        }
     }
 
     private void refreshToolTip() {

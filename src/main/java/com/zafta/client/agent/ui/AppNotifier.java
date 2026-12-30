@@ -13,9 +13,11 @@ public final class AppNotifier {
     private static volatile Consumer<AuthStatus> authStatusListener;
     private static volatile Consumer<ConnectionStatus> connectionStatusListener;
     private static volatile Consumer<CounterDisplayInfo> counterDisplayInfoListener;
+    private static volatile Consumer<Boolean> branchOnlineEnabledListener;
     private static volatile AuthStatus currentAuthStatus = AuthStatus.UNINITIALIZED;
     private static volatile ConnectionStatus currentConnectionStatus = ConnectionStatus.UNINITIALIZED;
     private static volatile CounterDisplayInfo currentCounterDisplayInfo = null;
+    private static volatile boolean currentBranchOnlineEnabled = false;
 
     private AppNotifier() {}
 
@@ -68,6 +70,29 @@ public final class AppNotifier {
         if (listener != null) {
             SwingUtilities.invokeLater(() -> listener.accept(null));
         }
+    }
+
+    public static void registerBranchOnlineEnabledListener(Consumer<Boolean> listener) {
+        branchOnlineEnabledListener = listener;
+        boolean snapshot = currentBranchOnlineEnabled;
+        if (listener != null) {
+            SwingUtilities.invokeLater(() -> listener.accept(snapshot));
+        }
+    }
+
+    public static void updateBranchOnlineEnabled(boolean enabled) {
+        if (currentBranchOnlineEnabled == enabled) {
+            return;
+        }
+        currentBranchOnlineEnabled = enabled;
+        Consumer<Boolean> listener = branchOnlineEnabledListener;
+        if (listener != null) {
+            SwingUtilities.invokeLater(() -> listener.accept(enabled));
+        }
+    }
+
+    public static boolean isBranchOnlineEnabled() {
+        return currentBranchOnlineEnabled;
     }
 
     public static void updateAuthStatus(AuthStatus status) {

@@ -64,6 +64,7 @@ public class MainFrame {
 
     private AppNotifier.AuthStatus lastAuthStatus = AppNotifier.AuthStatus.UNINITIALIZED;
     private AppNotifier.ConnectionStatus lastConnStatus = AppNotifier.ConnectionStatus.UNINITIALIZED;
+    private volatile boolean branchOnlineEnabled = false;
     private volatile boolean restartPending = false;
 
     private final SettingsPasswordVaultService settingsPasswordService = new SettingsPasswordVaultService();
@@ -414,11 +415,12 @@ public class MainFrame {
         helpBtn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
 
         offlineTurnBtn = new JButton("نوبت آفلاین (TK)");
-        offlineTurnBtn.setFont(AppFonts.PERSIAN_BOLD.deriveFont(12.5f));
+        offlineTurnBtn.setFont(AppFonts.PERSIAN.deriveFont(12.5f));
         offlineTurnBtn.setToolTipText("جستجو و ثبت خدمت نوبت اینترنتی با کد پیگیری TK یا کد ملی (Alt+O)");
         offlineTurnBtn.setMnemonic(KeyEvent.VK_O);
         offlineTurnBtn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        offlineTurnBtn.putClientProperty("JButton.buttonType", "roundRect");
+        offlineTurnBtn.setVisible(false);
+        offlineTurnBtn.setEnabled(false);
 
         exitBtn = new JButton("خروج از برنامه");
         exitBtn.setFont(AppFonts.PERSIAN_BOLD.deriveFont(12.5f));
@@ -448,11 +450,13 @@ public class MainFrame {
         helpBtn.addActionListener(e -> {
             configBtn.setEnabled(false);
             helpBtn.setEnabled(false);
+            if (offlineTurnBtn != null) offlineTurnBtn.setEnabled(false);
             try {
                 new HelpDialog(frame).setVisible(true);
             } finally {
                 configBtn.setEnabled(true);
                 helpBtn.setEnabled(true);
+                refreshOfflineTurnAvailability();
             }
         });
 
@@ -469,6 +473,7 @@ public class MainFrame {
             configBtn.setEnabled(false);
             settingsPasswordBtn.setEnabled(false);
             helpBtn.setEnabled(false);
+            if (offlineTurnBtn != null) offlineTurnBtn.setEnabled(false);
             try {
                 boolean configured = settingsPasswordService.isPasswordConfigured();
                 SettingsPasswordDialog dialog = new SettingsPasswordDialog(
@@ -500,6 +505,7 @@ public class MainFrame {
                 configBtn.setEnabled(true);
                 settingsPasswordBtn.setEnabled(true);
                 helpBtn.setEnabled(true);
+                refreshOfflineTurnAvailability();
             }
         });
 
@@ -553,6 +559,7 @@ public class MainFrame {
             configBtn.setEnabled(false);
             settingsPasswordBtn.setEnabled(false);
             helpBtn.setEnabled(false);
+            if (offlineTurnBtn != null) offlineTurnBtn.setEnabled(false);
 
             new ConfigDialog(
                     frame,
@@ -651,6 +658,7 @@ public class MainFrame {
             configBtn.setEnabled(true);
             settingsPasswordBtn.setEnabled(true);
             helpBtn.setEnabled(true);
+            refreshOfflineTurnAvailability();
         });
     }
 
@@ -701,9 +709,7 @@ public class MainFrame {
         configBtn.setIcon(VectorIcons.settings(16, Color.WHITE));
 
         if (offlineTurnBtn != null) {
-            offlineTurnBtn.setBackground(AppTheme.elevated());
-            offlineTurnBtn.setForeground(AppTheme.primary());
-            offlineTurnBtn.setIcon(VectorIcons.lock(15, AppTheme.primary()));
+            offlineTurnBtn.setIcon(VectorIcons.ticket(15, AppTheme.primary()));
         }
 
         settingsPasswordBtn.setIcon(VectorIcons.lock(15, AppTheme.primary()));
@@ -751,6 +757,7 @@ public class MainFrame {
         AppNotifier.registerAuthStatusListener(this::updateAuthStatusUI);
         AppNotifier.registerConnectionStatusListener(this::updateConnectionStatusUI);
         AppNotifier.registerCounterDisplayInfoListener(this::updateCounterDisplayInfoUI);
+        AppNotifier.registerBranchOnlineEnabledListener(this::updateBranchOnlineEnabledUI);
 
         trayManager.showMessage(
                 "سامانه نوبت دهی شرکت زفتا",
@@ -824,6 +831,7 @@ public class MainFrame {
         if (trayManager != null) {
             trayManager.updateAuthStatus(status);
         }
+        refreshOfflineTurnAvailability();
     }
 
     private void updateConnectionStatusUI(AppNotifier.ConnectionStatus status) {
@@ -863,6 +871,35 @@ public class MainFrame {
         }
         if (trayManager != null) {
             trayManager.updateConnectionStatus(status);
+        }
+        refreshOfflineTurnAvailability();
+    }
+
+    private void updateBranchOnlineEnabledUI(boolean enabled) {
+        this.branchOnlineEnabled = enabled;
+        refreshOfflineTurnAvailability();
+    }
+
+    private void refreshOfflineTurnAvailability() {
+        boolean visible = this.branchOnlineEnabled;
+        boolean ready = visible
+                && lastConnStatus == AppNotifier.ConnectionStatus.CONNECTED
+                && lastAuthStatus == AppNotifier.AuthStatus.AUTHENTICATED;
+        if (offlineTurnBtn != null) {
+            offlineTurnBtn.setVisible(visible);
+            offlineTurnBtn.setEnabled(ready);
+            if (!visible) {
+                offlineTurnBtn.setToolTipText("نوبت‌دهی آنلاین در سرور شعبه غیرفعال است");
+            } else if (lastConnStatus != AppNotifier.ConnectionStatus.CONNECTED) {
+                offlineTurnBtn.setToolTipText("در انتظار اتصال به سرور محلی شعبه");
+            } else if (lastAuthStatus != AppNotifier.AuthStatus.AUTHENTICATED) {
+                offlineTurnBtn.setToolTipText("در انتظار تکمیل احراز هویت باجه با سرور شعبه");
+            } else {
+                offlineTurnBtn.setToolTipText("جستجو و ثبت خدمت نوبت اینترنتی با کد پیگیری TK یا کد ملی (Alt+O)");
+            }
+        }
+        if (trayManager != null) {
+            trayManager.setOfflineTurnAvailability(visible, ready);
         }
     }
 
@@ -1022,9 +1059,7 @@ public class MainFrame {
         try {
             new OfflineTurnClaimDialog(frame, agentService).setVisible(true);
         } finally {
-            if (offlineTurnBtn != null) {
-                offlineTurnBtn.setEnabled(true);
-            }
+            refreshOfflineTurnAvailability();
         }
     }
 }

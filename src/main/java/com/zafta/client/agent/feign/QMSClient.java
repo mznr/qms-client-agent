@@ -76,7 +76,7 @@ public interface QMSClient {
     ResponseMessage lookupOnlineTurns(@RequestParam("query") String query);
 
     @GetMapping("/onlineTurns/services")
-    ResponseMessage listOnlineServices();
+    ResponseMessage listOnlineServices(@RequestParam(value = "counterId", required = false) Integer counterId);
 
     @PostMapping("/onlineTurns/counter/offline-action")
     ResponseMessage submitCounterOfflineTurnAction(@RequestBody CounterOfflineTurnRequest request);

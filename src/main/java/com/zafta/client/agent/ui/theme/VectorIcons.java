@@ -195,4 +195,13 @@ public final class VectorIcons {
             g.fill(new Ellipse2D.Double(pad, pad, s - pad * 2, s - pad * 2));
         });
     }
+
+    public static Icon ticket(int size, Color color) {
+        return make(size, color, (g, s, c) -> {
+            g.draw(new RoundRectangle2D.Double(s * 0.10, s * 0.22, s * 0.80, s * 0.56, s * 0.14, s * 0.14));
+            g.draw(new Line2D.Double(s * 0.34, s * 0.22, s * 0.34, s * 0.78));
+            g.draw(new Line2D.Double(s * 0.46, s * 0.42, s * 0.78, s * 0.42));
+            g.draw(new Line2D.Double(s * 0.46, s * 0.58, s * 0.70, s * 0.58));
+        });
+    }
 }
