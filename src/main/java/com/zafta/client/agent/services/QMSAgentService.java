@@ -13,6 +13,11 @@ import com.zafta.client.agent.interfaces.StatusCodes;
 import com.zafta.client.agent.models.*;
 import com.zafta.client.agent.models.counter.Counter;
 import com.zafta.client.agent.models.counter.DisplayType;
+import com.zafta.client.agent.models.online.CounterOfflineTurnRequest;
+import com.zafta.client.agent.models.online.CounterOfflineTurnResult;
+import com.zafta.client.agent.models.online.OnlineServiceOption;
+import com.zafta.client.agent.models.online.OnlineTurnLookupItem;
+import tools.jackson.core.type.TypeReference;
 import com.zafta.client.agent.schedules.TimeoutSchedule;
 import com.zafta.client.agent.system.AppMetadata;
 import com.zafta.client.agent.ui.AppNotifier;
@@ -116,6 +121,90 @@ public class QMSAgentService implements NativeKeyListener, StatusCodes {
         if (exec != null && !exec.isShutdown()) {
             exec.execute(this::sendHeartbeat);
         }
+    }
+
+    public int getCounterId() {
+        return this.counterId;
+    }
+
+    public java.util.List<OnlineTurnLookupItem> lookupOnlineTurns(String query) {
+        if (!ensureAuthenticatedForShortcut()) {
+            throw new IllegalStateException("احراز هویت باجه برقرار نیست");
+        }
+        String normalized = normalizeCounterInput(query);
+        ResponseMessage resp = qmsClient.lookupOnlineTurns(normalized);
+        markServerConnected();
+        if (resp == null || !resp.isSucceed() || resp.getPayload() == null) {
+            return java.util.Collections.emptyList();
+        }
+        return objectMapper.convertValue(resp.getPayload(), new TypeReference<java.util.List<OnlineTurnLookupItem>>() {});
+    }
+
+    public java.util.List<OnlineServiceOption> listOnlineServices() {
+        if (!ensureAuthenticatedForShortcut()) {
+            return java.util.Collections.emptyList();
+        }
+        ResponseMessage resp = qmsClient.listOnlineServices();
+        markServerConnected();
+        if (resp == null || !resp.isSucceed() || resp.getPayload() == null) {
+            return java.util.Collections.emptyList();
+        }
+        return objectMapper.convertValue(resp.getPayload(), new TypeReference<java.util.List<OnlineServiceOption>>() {});
+    }
+
+    public CounterOfflineTurnResult submitOfflineTurnAction(CounterOfflineTurnRequest request) {
+        if (!ensureAuthenticatedForShortcut()) {
+            throw new IllegalStateException("احراز هویت باجه برقرار نیست");
+        }
+        request.setCounterId(this.counterId);
+        if (request.getTurnRefCode() != null) {
+            request.setTurnRefCode(normalizeCounterInput(request.getTurnRefCode()));
+        }
+        if (request.getNationalId() != null) {
+            request.setNationalId(normalizeCounterInput(request.getNationalId()));
+        }
+        ResponseMessage resp = qmsClient.submitCounterOfflineTurnAction(request);
+        markServerConnected();
+        if (resp == null || !resp.isSucceed() || resp.getPayload() == null) {
+            String msg = resp != null && resp.getContent() != null ? resp.getContent() : "خطا در ثبت اطلاعات نوبت";
+            throw new IllegalStateException(msg);
+        }
+        return objectMapper.convertValue(resp.getPayload(), CounterOfflineTurnResult.class);
+    }
+
+    public boolean completeCurrentTurn() {
+        if (!ensureAuthenticatedForShortcut()) {
+            throw new IllegalStateException("احراز هویت باجه برقرار نیست");
+        }
+        ResponseMessage resp = qmsClient.completeCurrentTurn(this.counterId);
+        markServerConnected();
+        if (resp == null || !resp.isSucceed()) {
+            String msg = resp != null && resp.getContent() != null ? resp.getContent() : "تکمیل نوبت جاری ناموفق بود";
+            throw new IllegalStateException(msg);
+        }
+        boolean done = resp.getPayload() != null && objectMapper.convertValue(resp.getPayload(), Boolean.class);
+        if (done) {
+            showNotification("نوبت جاری با موفقیت به عنوان تکمیل‌شده ثبت شد.", TrayIcon.MessageType.INFO);
+        }
+        return done;
+    }
+
+    public static String normalizeCounterInput(String input) {
+        if (input == null) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder(input.length());
+        for (int i = 0; i < input.length(); i++) {
+            char c = input.charAt(i);
+            if (c >= '\u06F0' && c <= '\u06F9') {
+                sb.append((char) ('0' + (c - '\u06F0')));
+            } else if (c >= '\u0660' && c <= '\u0669') {
+                sb.append((char) ('0' + (c - '\u0660')));
+            } else {
+                sb.append(c);
+            }
+        }
+        return sb.toString().trim();
     }
 
     void setClockForTesting(Clock clock) {

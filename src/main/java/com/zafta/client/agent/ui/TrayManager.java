@@ -18,11 +18,16 @@ public class TrayManager {
 
     private TrayIcon trayIcon;
     private final JFrame frame;
+    private Runnable offlineTurnAction;
     private AppNotifier.AuthStatus lastAuthStatus = AppNotifier.AuthStatus.UNINITIALIZED;
     private AppNotifier.ConnectionStatus lastConnectionStatus = AppNotifier.ConnectionStatus.UNINITIALIZED;
 
     public TrayManager(JFrame frame) {
         this.frame = frame;
+    }
+
+    public void setOfflineTurnAction(Runnable offlineTurnAction) {
+        this.offlineTurnAction = offlineTurnAction;
     }
 
     public void install() {
@@ -36,12 +41,19 @@ public class TrayManager {
             PopupMenu menu = new PopupMenu();
 
             MenuItem openItem = new MenuItem("Show");
+            MenuItem offlineItem = new MenuItem("Offline Turn (TK)");
             MenuItem exitItem = new MenuItem("Exit");
 
             openItem.addActionListener(e -> restoreFrame());
+            offlineItem.addActionListener(e -> {
+                if (offlineTurnAction != null) {
+                    SwingUtilities.invokeLater(offlineTurnAction);
+                }
+            });
             exitItem.addActionListener(e -> exitApplication());
 
             menu.add(openItem);
+            menu.add(offlineItem);
             menu.add(exitItem);
 
             Image image = ImageIO.read(

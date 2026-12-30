@@ -16,6 +16,7 @@ import com.zafta.client.agent.ui.dialogs.AgentSettingsOutcome;
 import com.zafta.client.agent.ui.dialogs.ConfigDialog;
 import com.zafta.client.agent.ui.dialogs.DialogUtils;
 import com.zafta.client.agent.ui.dialogs.HelpDialog;
+import com.zafta.client.agent.ui.dialogs.OfflineTurnClaimDialog;
 import com.zafta.client.agent.ui.dialogs.RecoveryKeyDialog;
 import com.zafta.client.agent.ui.dialogs.SettingsPasswordDialog;
 import com.zafta.client.agent.ui.dialogs.SettingsUnlockDialog;
@@ -55,6 +56,7 @@ public class MainFrame {
     private JLabel displayIdBadgeLabel;
     private JButton themeToggleBtn;
     private JButton configBtn;
+    private JButton offlineTurnBtn;
     private JButton settingsPasswordBtn;
     private JButton helpBtn;
     private JButton exitBtn;
@@ -411,6 +413,13 @@ public class MainFrame {
         helpBtn.setMnemonic(KeyEvent.VK_H);
         helpBtn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
 
+        offlineTurnBtn = new JButton("نوبت آفلاین (TK)");
+        offlineTurnBtn.setFont(AppFonts.PERSIAN_BOLD.deriveFont(12.5f));
+        offlineTurnBtn.setToolTipText("جستجو و ثبت خدمت نوبت اینترنتی با کد پیگیری TK یا کد ملی (Alt+O)");
+        offlineTurnBtn.setMnemonic(KeyEvent.VK_O);
+        offlineTurnBtn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        offlineTurnBtn.putClientProperty("JButton.buttonType", "roundRect");
+
         exitBtn = new JButton("خروج از برنامه");
         exitBtn.setFont(AppFonts.PERSIAN_BOLD.deriveFont(12.5f));
         exitBtn.setToolTipText("خروج کامل از برنامه (Alt+X)");
@@ -422,6 +431,7 @@ public class MainFrame {
         JPanel rightGroup = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         rightGroup.setOpaque(false);
         rightGroup.add(helpBtn);
+        rightGroup.add(offlineTurnBtn);
         rightGroup.add(settingsPasswordBtn);
         rightGroup.add(configBtn);
 
@@ -445,6 +455,8 @@ public class MainFrame {
                 helpBtn.setEnabled(true);
             }
         });
+
+        offlineTurnBtn.addActionListener(e -> openOfflineTurnDialog());
 
         exitBtn.addActionListener(e -> {
             if (DialogUtils.confirm(frame, "خروج", "آیا نسبت به خروج از نرم افزار فراخوان باجه اطمینان دارید؟")) {
@@ -688,6 +700,12 @@ public class MainFrame {
         configBtn.setForeground(Color.WHITE);
         configBtn.setIcon(VectorIcons.settings(16, Color.WHITE));
 
+        if (offlineTurnBtn != null) {
+            offlineTurnBtn.setBackground(AppTheme.elevated());
+            offlineTurnBtn.setForeground(AppTheme.primary());
+            offlineTurnBtn.setIcon(VectorIcons.lock(15, AppTheme.primary()));
+        }
+
         settingsPasswordBtn.setIcon(VectorIcons.lock(15, AppTheme.primary()));
         helpBtn.setIcon(VectorIcons.help(15, AppTheme.textMuted()));
 
@@ -720,6 +738,7 @@ public class MainFrame {
 
     private void installTray() {
         trayManager = new TrayManager(frame);
+        trayManager.setOfflineTurnAction(this::openOfflineTurnDialog);
         trayManager.install();
 
         AppNotifier.register(notification ->
@@ -987,6 +1006,25 @@ public class MainFrame {
             keyDialog.setVisible(true);
         } finally {
             Arrays.fill(recoveryKey, '\0');
+        }
+    }
+
+    private void openOfflineTurnDialog() {
+        ConfigurableApplicationContext ctx = ClientAgentApplication.getContext();
+        if (ctx == null || !ctx.isActive()) {
+            DialogUtils.error(frame, "سرویس باجه هنوز در حال راه‌اندازی است؛ چند لحظه دیگر تلاش کنید.");
+            return;
+        }
+        QMSAgentService agentService = ctx.getBean(QMSAgentService.class);
+        if (offlineTurnBtn != null) {
+            offlineTurnBtn.setEnabled(false);
+        }
+        try {
+            new OfflineTurnClaimDialog(frame, agentService).setVisible(true);
+        } finally {
+            if (offlineTurnBtn != null) {
+                offlineTurnBtn.setEnabled(true);
+            }
         }
     }
 }

@@ -4,12 +4,14 @@ import com.zafta.client.agent.models.CounterHidDisplayAckRequest;
 import com.zafta.client.agent.models.InvocationRequest_new;
 import com.zafta.client.agent.models.ResponseMessage;
 import com.zafta.client.agent.models.counter.CounterUpdateRequest;
+import com.zafta.client.agent.models.online.CounterOfflineTurnRequest;
 import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.stereotype.Component;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 
 @Component
 @FeignClient(
@@ -69,4 +71,16 @@ public interface QMSClient {
 
     @GetMapping("/qms/heartbeat/{counterId}")
     ResponseMessage updateHeartbeat(@PathVariable(value="counterId") int counterId);
+
+    @GetMapping("/onlineTurns/lookup")
+    ResponseMessage lookupOnlineTurns(@RequestParam("query") String query);
+
+    @GetMapping("/onlineTurns/services")
+    ResponseMessage listOnlineServices();
+
+    @PostMapping("/onlineTurns/counter/offline-action")
+    ResponseMessage submitCounterOfflineTurnAction(@RequestBody CounterOfflineTurnRequest request);
+
+    @PostMapping("/turns/completeCurrent/{counterId}")
+    ResponseMessage completeCurrentTurn(@PathVariable("counterId") int counterId);
 }
