@@ -401,7 +401,6 @@ public class MainFrame {
         configBtn.setToolTipText("تنظیمات اتصال و اعتبارنامه باجه (Alt+S)");
         configBtn.setMnemonic(KeyEvent.VK_S);
         configBtn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        configBtn.putClientProperty("JButton.buttonType", "roundRect");
 
         settingsPasswordBtn = new JButton();
         settingsPasswordBtn.setFont(AppFonts.PERSIAN.deriveFont(12.5f));

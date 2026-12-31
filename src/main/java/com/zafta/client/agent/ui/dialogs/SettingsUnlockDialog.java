@@ -84,6 +84,7 @@ public class SettingsUnlockDialog extends JDialog {
         JCheckBox showPasswordBox = new JCheckBox("نمایش رمز عبور");
         showPasswordBox.setOpaque(false);
         showPasswordBox.setForeground(AppTheme.textMuted());
+        showPasswordBox.setComponentOrientation(ComponentOrientation.RIGHT_TO_LEFT);
         showPasswordBox.setHorizontalAlignment(SwingConstants.RIGHT);
         showPasswordBox.setFont(AppFonts.PERSIAN.deriveFont(12f));
         showPasswordBox.addActionListener(e -> passwordField.setEchoChar(
@@ -154,7 +155,7 @@ public class SettingsUnlockDialog extends JDialog {
             passwordField.setEnabled(false);
             okBtn.setEnabled(false);
             statusLabel.setForeground(dangerFg);
-            statusLabel.setText("<html><div style='text-align:right;width:300px;'>ورود با رمز به دلیل تلاش‌های ناموفق مسدود شده است. از «فراموشی رمز عبور؟» استفاده کنید.</div></html>");
+            statusLabel.setText(wrapStatusHtml("ورود با رمز به دلیل تلاش‌های ناموفق مسدود شده است. از «فراموشی رمز عبور؟» استفاده کنید."));
             forgotBtn.setEnabled(!status.recoveryHardLocked());
             return;
         }
@@ -162,7 +163,7 @@ public class SettingsUnlockDialog extends JDialog {
             passwordField.setEnabled(false);
             okBtn.setEnabled(false);
             statusLabel.setForeground(warnFg);
-            statusLabel.setText("تعداد تلاش ناموفق زیاد بوده است. لطفاً " + status.remainingLockoutSeconds() + " ثانیه صبر کنید.");
+            statusLabel.setText(wrapStatusHtml("تعداد تلاش ناموفق زیاد بوده است. لطفاً " + status.remainingLockoutSeconds() + " ثانیه صبر کنید."));
             forgotBtn.setEnabled(!status.recoveryHardLocked());
             return;
         }
@@ -171,11 +172,16 @@ public class SettingsUnlockDialog extends JDialog {
         forgotBtn.setEnabled(!status.recoveryHardLocked());
         if (status.failedAttempts() > 0) {
             statusLabel.setForeground(warnFg);
-            statusLabel.setText("تلاش باقی‌مانده تا محدودیت: " + status.remainingAttemptsBeforeCooldown()
-                    + " (مسدودسازی دائم پس از " + status.remainingAttemptsBeforeHardLock() + " خطا)");
+            statusLabel.setText(wrapStatusHtml("تلاش باقی‌مانده تا محدودیت: " + status.remainingAttemptsBeforeCooldown()
+                    + " (مسدودسازی دائم پس از " + status.remainingAttemptsBeforeHardLock() + " خطا)"));
         } else {
             statusLabel.setText(" ");
         }
+    }
+
+    private static String wrapStatusHtml(String text) {
+        return "<html><body dir='rtl' style='direction:rtl;text-align:right;width:330px;line-height:1.45;'>"
+                + text + "</body></html>";
     }
 
     private void openForgotPasswordFlow() {

@@ -101,6 +101,7 @@ public class RecoveryKeyDialog extends JDialog {
         ackCheckBox.setOpaque(false);
         ackCheckBox.setFont(AppFonts.PERSIAN.deriveFont(12f));
         ackCheckBox.setForeground(AppTheme.text());
+        ackCheckBox.setComponentOrientation(ComponentOrientation.RIGHT_TO_LEFT);
         ackCheckBox.setHorizontalAlignment(SwingConstants.RIGHT);
         ackCheckBox.addActionListener(e -> doneButton.setEnabled(ackCheckBox.isSelected()));
         c.gridy = row++;

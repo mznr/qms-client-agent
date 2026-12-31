@@ -137,6 +137,7 @@ public class SettingsPasswordDialog extends JDialog {
         JCheckBox showPasswords = new JCheckBox("نمایش رمز عبور");
         showPasswords.setOpaque(false);
         showPasswords.setForeground(AppTheme.textMuted());
+        showPasswords.setComponentOrientation(ComponentOrientation.RIGHT_TO_LEFT);
         showPasswords.setHorizontalAlignment(SwingConstants.RIGHT);
         showPasswords.setFont(AppFonts.PERSIAN.deriveFont(12f));
         showPasswords.addActionListener(e -> {

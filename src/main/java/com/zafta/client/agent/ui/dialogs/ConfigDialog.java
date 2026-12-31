@@ -137,6 +137,7 @@ public class ConfigDialog extends JDialog {
         c.gridx = 0; c.gridy = 4; c.gridwidth = 2; c.weightx = 1.0;
         showSecretBox.setOpaque(false);
         showSecretBox.setForeground(AppTheme.textMuted());
+        showSecretBox.setComponentOrientation(ComponentOrientation.RIGHT_TO_LEFT);
         showSecretBox.setHorizontalAlignment(SwingConstants.RIGHT);
         showSecretBox.setFont(AppFonts.PERSIAN.deriveFont(12f));
         showSecretBox.addActionListener(e -> refreshSecretFieldEcho());

@@ -4,26 +4,20 @@ import com.zafta.client.agent.system.RuntimeIntegrityGuard;
 import com.zafta.client.agent.system.SingleInstanceLock;
 import com.zafta.client.agent.ui.MainFrame;
 import com.zafta.client.agent.ui.UIInitializer;
+import com.zafta.client.agent.ui.dialogs.DialogUtils;
 
 import javax.swing.*;
-import java.awt.*;
 
 public class MyGuiApp {
 
     public static void main(String[] args) {
         RuntimeIntegrityGuard.enforceOnBootstrap();
         SingleInstanceLock.configureWritableLogPath();
+        UIInitializer.init(UIInitializer.loadPersistedDarkMode());
         if (SingleInstanceLock.isAlreadyRunning()) {
-            JOptionPane.showMessageDialog(
-                    null,
-                    "یک نسخه از برنامه از قبل در حال اجراست",
-                    "خطا",
-                    JOptionPane.ERROR_MESSAGE
-            );
+            DialogUtils.error(null, "یک نسخه از برنامه از قبل در حال اجراست");
             System.exit(1);
         }
-
-        UIInitializer.init(UIInitializer.loadPersistedDarkMode());
 
         SwingUtilities.invokeLater(() -> {
             MainFrame frame = new MainFrame();

@@ -12,6 +12,8 @@ import com.zafta.client.agent.ui.theme.DialogChrome;
 import com.zafta.client.agent.ui.theme.VectorIcons;
 
 import javax.swing.*;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.text.AbstractDocument;
 import javax.swing.text.AttributeSet;
@@ -45,11 +47,13 @@ public class OfflineTurnClaimDialog extends JDialog {
     private final JButton completeCurrentBtn = new JButton("پایان خدمت جاری باجه");
     private final JButton closeBtn = new JButton("بستن");
 
-    private final JLabel feedbackLabel = new JLabel(" ", SwingConstants.RIGHT);
+    private final JTextArea feedbackLabel = createFeedbackArea();
     private final List<OnlineTurnLookupItem> loadedItems = new ArrayList<>();
     private final List<OnlineServiceOption> availableServices = new ArrayList<>();
     private boolean matchedCachedTurn = false;
     private boolean serviceSelectorVisible = false;
+    private boolean busy = false;
+    private boolean suppressFieldReset = false;
 
     public OfflineTurnClaimDialog(JFrame parent, QMSAgentService agentService) {
         super(parent, "مدیریت نوبت اینترنتی / کد پیگیری (TK)", true);
@@ -65,6 +69,8 @@ public class OfflineTurnClaimDialog extends JDialog {
         this.resultsTable = new JTable(tableModel);
 
         initUI();
+        bindInputValidationListeners();
+        refreshActionButtonsState();
         loadServicesAsync();
     }
 
@@ -92,9 +98,24 @@ public class OfflineTurnClaimDialog extends JDialog {
         setContentPane(main);
 
         pack();
-        setMinimumSize(new Dimension(740, 560));
-        setSize(780, 610);
+        setMinimumSize(new Dimension(740, 590));
+        setSize(790, 640);
         setLocationRelativeTo(getOwner());
+    }
+
+    private static JTextArea createFeedbackArea() {
+        JTextArea area = new JTextArea(" ");
+        area.setEditable(false);
+        area.setFocusable(false);
+        area.setOpaque(false);
+        area.setLineWrap(true);
+        area.setWrapStyleWord(true);
+        area.setRows(2);
+        area.setComponentOrientation(ComponentOrientation.RIGHT_TO_LEFT);
+        area.setFont(AppFonts.PERSIAN_BOLD.deriveFont(12f));
+        area.setForeground(AppTheme.textMuted());
+        area.setMargin(new Insets(4, 6, 8, 6));
+        return area;
     }
 
     private JPanel buildSearchCard() {
@@ -212,10 +233,20 @@ public class OfflineTurnClaimDialog extends JDialog {
         c.gridwidth = 2;
         card.add(actionRow, c);
 
-        feedbackLabel.setFont(AppFonts.PERSIAN_BOLD.deriveFont(12f));
-        feedbackLabel.setForeground(AppTheme.textMuted());
+        JPanel feedbackBox = new JPanel(new BorderLayout());
+        feedbackBox.setBackground(AppTheme.elevated());
+        feedbackBox.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(AppTheme.border()),
+                BorderFactory.createEmptyBorder(4, 8, 6, 8)
+        ));
+        feedbackBox.setMinimumSize(new Dimension(400, 54));
+        feedbackBox.add(feedbackLabel, BorderLayout.CENTER);
+
         c.gridy = 5;
-        card.add(feedbackLabel, c);
+        c.fill = GridBagConstraints.BOTH;
+        c.weighty = 0.25;
+        c.insets = new Insets(6, 6, 8, 6);
+        card.add(feedbackBox, c);
 
         return card;
     }
@@ -261,6 +292,7 @@ public class OfflineTurnClaimDialog extends JDialog {
         button.setFont(AppFonts.PERSIAN_BOLD.deriveFont(12f));
         button.setBackground(bg);
         button.setForeground(fg);
+        button.setMargin(new Insets(6, 14, 6, 14));
         button.setFocusPainted(false);
         button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
     }
@@ -269,6 +301,7 @@ public class OfflineTurnClaimDialog extends JDialog {
         this.serviceSelectorVisible = visible;
         serviceLabel.setVisible(visible);
         serviceCombo.setVisible(visible);
+        refreshActionButtonsState();
         if (getContentPane() != null) {
             getContentPane().revalidate();
             getContentPane().repaint();
@@ -279,23 +312,29 @@ public class OfflineTurnClaimDialog extends JDialog {
         if (item == null) {
             return;
         }
-        matchedCachedTurn = true;
-        setServiceSelectorVisible(false);
-        if (item.getTurnRefCode() != null) {
-            turnRefField.setText(item.getTurnRefCode());
-        }
-        if (item.getNationalId() != null) {
-            nationalIdField.setText(QMSAgentService.normalizeCounterInput(item.getNationalId()));
-        }
-        if (item.getServiceId() != null) {
-            for (int i = 0; i < serviceCombo.getItemCount(); i++) {
-                ServiceChoice choice = serviceCombo.getItemAt(i);
-                if (choice != null && item.getServiceId().equals(choice.id())) {
-                    serviceCombo.setSelectedIndex(i);
-                    break;
+        suppressFieldReset = true;
+        try {
+            matchedCachedTurn = true;
+            setServiceSelectorVisible(false);
+            if (item.getTurnRefCode() != null) {
+                turnRefField.setText(item.getTurnRefCode());
+            }
+            if (item.getNationalId() != null) {
+                nationalIdField.setText(QMSAgentService.normalizeCounterInput(item.getNationalId()));
+            }
+            if (item.getServiceId() != null) {
+                for (int i = 0; i < serviceCombo.getItemCount(); i++) {
+                    ServiceChoice choice = serviceCombo.getItemAt(i);
+                    if (choice != null && item.getServiceId().equals(choice.id())) {
+                        serviceCombo.setSelectedIndex(i);
+                        break;
+                    }
                 }
             }
+        } finally {
+            suppressFieldReset = false;
         }
+        refreshActionButtonsState();
     }
 
     private void loadServicesAsync() {
@@ -327,6 +366,7 @@ public class OfflineTurnClaimDialog extends JDialog {
                     } else {
                         serviceCombo.addItem(new ServiceChoice(null, "هیچ خدمت آنلاینی در شعبه یافت نشد"));
                     }
+                    refreshActionButtonsState();
                 } catch (Exception ignored) {
                 }
             }
@@ -359,11 +399,17 @@ public class OfflineTurnClaimDialog extends JDialog {
                     if (items == null || items.isEmpty()) {
                         matchedCachedTurn = false;
                         setFeedback("نوبتی در حافظه امروز شعبه یافت نشد؛ کد پیگیری ۹ کاراکتری (TK-...) و کد ملی معتبر مشتری را وارد کنید.", AppTheme.WARNING);
-                        if (query.toUpperCase().startsWith("TK-")) {
-                            turnRefField.setText(query.toUpperCase());
-                        } else if (query.matches("\\d{10}")) {
-                            nationalIdField.setText(query);
+                        suppressFieldReset = true;
+                        try {
+                            if (query.toUpperCase().startsWith("TK-")) {
+                                turnRefField.setText(query.toUpperCase());
+                            } else if (query.matches("\\d{10}")) {
+                                nationalIdField.setText(query);
+                            }
+                        } finally {
+                            suppressFieldReset = false;
                         }
+                        refreshActionButtonsState();
                         return;
                     }
                     loadedItems.addAll(items);
@@ -507,12 +553,135 @@ public class OfflineTurnClaimDialog extends JDialog {
         worker.execute();
     }
 
+    private void bindInputValidationListeners() {
+        DocumentListener searchListener = new DocumentListener() {
+            private void onChange() {
+                refreshActionButtonsState();
+            }
+
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                onChange();
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                onChange();
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+                onChange();
+            }
+        };
+        searchField.getDocument().addDocumentListener(searchListener);
+
+        DocumentListener turnInputsListener = new DocumentListener() {
+            private void onChange() {
+                if (!suppressFieldReset) {
+                    matchedCachedTurn = isCurrentInputMatchingLoadedTurn();
+                    String normNid = QMSAgentService.normalizeCounterInput(nationalIdField.getText()).replaceAll("[\\s-]+", "");
+                    if (normNid.length() == 10 && !QMSAgentService.isValidIranianNationalId(normNid)) {
+                        setFeedback("کد ملی واردشده معتبر نیست؛ کد ملی باید ۱۰ رقمی و دارای رقم کنترل صحیح باشد.", AppTheme.DANGER);
+                    }
+                }
+                refreshActionButtonsState();
+            }
+
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                onChange();
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                onChange();
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+                onChange();
+            }
+        };
+        turnRefField.getDocument().addDocumentListener(turnInputsListener);
+        nationalIdField.getDocument().addDocumentListener(turnInputsListener);
+        serviceCombo.addActionListener(e -> refreshActionButtonsState());
+    }
+
+    private boolean isCurrentInputMatchingLoadedTurn() {
+        String refCode = QMSAgentService.normalizeCounterInput(turnRefField.getText());
+        if (refCode.isBlank()) {
+            return false;
+        }
+        return loadedItems.stream().anyMatch(item ->
+                (item.getTurnRefCode() != null && item.getTurnRefCode().equalsIgnoreCase(refCode))
+                        || (item.getTurnId() != null && item.getTurnId().equalsIgnoreCase(refCode))
+        );
+    }
+
+    private void refreshActionButtonsState() {
+        ServiceChoice selectedService = (ServiceChoice) serviceCombo.getSelectedItem();
+        ButtonState state = computeButtonState(
+                busy,
+                searchField.getText(),
+                turnRefField.getText(),
+                nationalIdField.getText(),
+                matchedCachedTurn,
+                serviceSelectorVisible,
+                selectedService != null ? selectedService.id() : null
+        );
+        searchBtn.setEnabled(state.searchEnabled());
+        startServingBtn.setEnabled(state.startServingEnabled());
+        issueNumberBtn.setEnabled(state.issueNumberEnabled());
+        markCompletedBtn.setEnabled(state.markCompletedEnabled());
+        completeCurrentBtn.setEnabled(state.completeCurrentEnabled());
+    }
+
+    public record ButtonState(
+            boolean searchEnabled,
+            boolean startServingEnabled,
+            boolean issueNumberEnabled,
+            boolean markCompletedEnabled,
+            boolean completeCurrentEnabled
+    ) {
+    }
+
+    public static ButtonState computeButtonState(
+            boolean busy,
+            String searchText,
+            String turnRefText,
+            String nationalIdText,
+            boolean matchedCachedTurn,
+            boolean serviceSelectorVisible,
+            String selectedServiceId
+    ) {
+        if (busy) {
+            return new ButtonState(false, false, false, false, false);
+        }
+        String normSearch = QMSAgentService.normalizeCounterInput(searchText);
+        String normRef = QMSAgentService.normalizeCounterInput(turnRefText);
+        String normNid = QMSAgentService.normalizeCounterInput(nationalIdText).replaceAll("[\\s-]+", "");
+        boolean searchEnabled = !normSearch.isEmpty();
+
+        boolean hasValidIdentity = matchedCachedTurn
+                || (!normRef.isEmpty() && QMSAgentService.isValidIranianNationalId(normNid));
+
+        boolean issueEnabled = hasValidIdentity;
+        if (issueEnabled && !matchedCachedTurn && serviceSelectorVisible) {
+            issueEnabled = selectedServiceId != null && !selectedServiceId.isBlank();
+        }
+        return new ButtonState(
+                searchEnabled,
+                hasValidIdentity,
+                issueEnabled,
+                hasValidIdentity,
+                true
+        );
+    }
+
     private void setBusy(boolean busy) {
-        searchBtn.setEnabled(!busy);
-        startServingBtn.setEnabled(!busy);
-        issueNumberBtn.setEnabled(!busy);
-        markCompletedBtn.setEnabled(!busy);
-        completeCurrentBtn.setEnabled(!busy);
+        this.busy = busy;
+        refreshActionButtonsState();
     }
 
     private void setFeedback(String message, Color color) {

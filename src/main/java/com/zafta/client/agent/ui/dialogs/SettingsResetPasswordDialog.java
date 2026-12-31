@@ -100,6 +100,7 @@ public class SettingsResetPasswordDialog extends JDialog {
         JCheckBox showPasswords = new JCheckBox("نمایش رمز عبور");
         showPasswords.setOpaque(false);
         showPasswords.setForeground(AppTheme.textMuted());
+        showPasswords.setComponentOrientation(ComponentOrientation.RIGHT_TO_LEFT);
         showPasswords.setHorizontalAlignment(SwingConstants.RIGHT);
         showPasswords.setFont(AppFonts.PERSIAN.deriveFont(12f));
         showPasswords.addActionListener(e -> {
@@ -166,29 +167,34 @@ public class SettingsResetPasswordDialog extends JDialog {
         Color warnFg = AppTheme.isDark() ? AppTheme.WARNING_TEXT_DARK : new Color(0x9A3412);
         if (!status.hasRecoveryKey()) {
             statusLabel.setForeground(dangerFg);
-            statusLabel.setText("برای این نصب کد بازیابی ثبت نشده است. از اسکریپت مدیر سیستم استفاده کنید.");
+            statusLabel.setText(wrapStatusHtml("برای این نصب کد بازیابی ثبت نشده است. از اسکریپت مدیر سیستم استفاده کنید."));
             setInputsEnabled(false);
             return;
         }
         if (status.recoveryHardLocked()) {
             statusLabel.setForeground(dangerFg);
-            statusLabel.setText("بازیابی به دلیل تلاش‌های ناموفق مسدود شد. با مدیر سیستم تماس بگیرید.");
+            statusLabel.setText(wrapStatusHtml("بازیابی به دلیل تلاش‌های ناموفق مسدود شد. با مدیر سیستم تماس بگیرید."));
             setInputsEnabled(false);
             return;
         }
         if (status.remainingRecoveryLockoutSeconds() > 0L) {
             statusLabel.setForeground(warnFg);
-            statusLabel.setText("محدودیت موقت: لطفاً " + status.remainingRecoveryLockoutSeconds() + " ثانیه صبر کنید.");
+            statusLabel.setText(wrapStatusHtml("محدودیت موقت: لطفاً " + status.remainingRecoveryLockoutSeconds() + " ثانیه صبر کنید."));
             setInputsEnabled(false);
             return;
         }
         setInputsEnabled(true);
         if (status.recoveryFailedAttempts() > 0) {
             statusLabel.setForeground(warnFg);
-            statusLabel.setText("تلاش باقی‌مانده برای کد بازیابی: " + status.remainingRecoveryAttempts());
+            statusLabel.setText(wrapStatusHtml("تلاش باقی‌مانده برای کد بازیابی: " + status.remainingRecoveryAttempts()));
         } else {
             statusLabel.setText(" ");
         }
+    }
+
+    private static String wrapStatusHtml(String text) {
+        return "<html><body dir='rtl' style='direction:rtl;text-align:right;width:330px;line-height:1.45;'>"
+                + text + "</body></html>";
     }
 
     private void setInputsEnabled(boolean enabled) {

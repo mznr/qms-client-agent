@@ -1,5 +1,7 @@
 package com.zafta.client.agent.ui.dialogs;
 
+import com.zafta.client.agent.ui.AppFonts;
+
 import javax.swing.*;
 import javax.swing.plaf.FontUIResource;
 import java.awt.*;
@@ -9,18 +11,84 @@ import java.util.Map;
 
 public final class DialogUtils {
 
+    public static final String ACK_BUTTON_TEXT = "متوجه شدم";
+
     private DialogUtils() {}
 
+    public static String wrapRtlHtml(String message, int widthPx) {
+        String safe = message == null ? "" : message
+                .replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+                .replace("\n", "<br/>");
+        return "<html><body dir='rtl' style='direction:rtl;text-align:right;width:"
+                + widthPx
+                + "px;line-height:1.55;margin:0;padding:2px 2px 10px 2px;'>"
+                + safe
+                + "</body></html>";
+    }
+
+    private static JLabel createPopupLabel(String message) {
+        JLabel label = new JLabel(wrapRtlHtml(message, 370), SwingConstants.RIGHT);
+        label.setComponentOrientation(ComponentOrientation.RIGHT_TO_LEFT);
+        label.setFont(AppFonts.PERSIAN.deriveFont(13.5f));
+        label.setBorder(BorderFactory.createEmptyBorder(4, 6, 10, 6));
+        label.putClientProperty(JEditorPane.HONOR_DISPLAY_PROPERTIES, Boolean.TRUE);
+        return label;
+    }
+
+    private static void applyOptionPaneStyle(Component root) {
+        if (root == null) {
+            return;
+        }
+        if (root instanceof JButton btn) {
+            btn.setFont(AppFonts.PERSIAN_BOLD.deriveFont(13f));
+            btn.setMargin(new Insets(6, 16, 6, 16));
+        } else if (root instanceof JLabel lbl) {
+            lbl.setFont(AppFonts.PERSIAN.deriveFont(13.5f));
+            lbl.putClientProperty(JEditorPane.HONOR_DISPLAY_PROPERTIES, Boolean.TRUE);
+        }
+        if (root instanceof Container c) {
+            for (Component child : c.getComponents()) {
+                applyOptionPaneStyle(child);
+            }
+        }
+    }
+
+    private static int showRtlOptionDialog(
+            Component parent,
+            String title,
+            String msg,
+            int messageType,
+            String... options) {
+        JOptionPane pane = new JOptionPane(
+                createPopupLabel(msg),
+                messageType,
+                JOptionPane.DEFAULT_OPTION,
+                null,
+                options,
+                options[0]
+        );
+        pane.applyComponentOrientation(ComponentOrientation.RIGHT_TO_LEFT);
+        applyOptionPaneStyle(pane);
+        JDialog dialog = pane.createDialog(parent, title);
+        dialog.applyComponentOrientation(ComponentOrientation.RIGHT_TO_LEFT);
+        dialog.pack();
+        dialog.setLocationRelativeTo(parent);
+        dialog.setAlwaysOnTop(true);
+        dialog.setVisible(true);
+        dialog.dispose();
+        Object selected = pane.getValue();
+        for (int i = 0; i < options.length; i++) {
+            if (options[i].equals(selected)) {
+                return i;
+            }
+        }
+        return JOptionPane.CLOSED_OPTION;
+    }
 
     public static boolean confirm(Component parent, String title, String msg) {
-        String[] options = {"بله", "انصراف"};
-        int result = JOptionPane.showOptionDialog(
-                parent, msg, title,
-                JOptionPane.YES_NO_OPTION,
-                JOptionPane.QUESTION_MESSAGE,
-                null, options, options[0]
-        );
-        return result == 0;
+        return showRtlOptionDialog(parent, title, msg, JOptionPane.QUESTION_MESSAGE, "بله", "انصراف") == 0;
     }
 
     public static int showConfirmOptions(
@@ -32,36 +100,15 @@ public final class DialogUtils {
         if (options == null || options.length == 0) {
             return confirm(parent, title, msg) ? 0 : 1;
         }
-        return JOptionPane.showOptionDialog(
-                parent,
-                msg,
-                title,
-                JOptionPane.DEFAULT_OPTION,
-                messageType,
-                null,
-                options,
-                options[0]
-        );
+        return showRtlOptionDialog(parent, title, msg, messageType, options);
     }
 
     public static void info(Component parent, String msg) {
-        String[] options = {"متوجه شدم"};
-        JOptionPane.showOptionDialog(
-                parent, msg, "توجه",
-                JOptionPane.DEFAULT_OPTION,
-                JOptionPane.INFORMATION_MESSAGE,
-                null, options, options[0]
-        );
+        showRtlOptionDialog(parent, "توجه", msg, JOptionPane.INFORMATION_MESSAGE, ACK_BUTTON_TEXT);
     }
 
     public static void error(Component parent, String msg) {
-        String[] options = {"متوجه شدم"};
-        JOptionPane.showOptionDialog(
-                parent, msg, "خطا",
-                JOptionPane.DEFAULT_OPTION,
-                JOptionPane.ERROR_MESSAGE,
-                null, options, options[0]
-        );
+        showRtlOptionDialog(parent, "خطا", msg, JOptionPane.ERROR_MESSAGE, ACK_BUTTON_TEXT);
     }
 
     private static final String[] FILE_CHOOSER_FONT_KEYS = {

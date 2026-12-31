@@ -7,6 +7,8 @@ import com.zafta.client.agent.models.online.CounterOfflineTurnResult;
 import com.zafta.client.agent.models.online.OnlineServiceOption;
 import com.zafta.client.agent.models.online.OnlineTurnLookupItem;
 import com.zafta.client.agent.ui.AppNotifier;
+import com.zafta.client.agent.ui.dialogs.DialogUtils;
+import com.zafta.client.agent.ui.dialogs.OfflineTurnClaimDialog;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -112,5 +114,62 @@ class OfflineTurnAgentFlowUnitTest {
         when(qmsClient.completeCurrentTurn(4)).thenReturn(new ResponseMessage(true, 1000, "OK", true));
         assertThat(agentService.completeCurrentTurn()).isTrue();
         verify(qmsClient).completeCurrentTurn(4);
+    }
+
+    @Test
+    void dialogUtilsUsesPersianAckAndRtlWrappedHtml() {
+        assertThat(DialogUtils.ACK_BUTTON_TEXT).isEqualTo("متوجه شدم");
+        String html = DialogUtils.wrapRtlHtml("خطا در <تست>\nخط دوم", 370);
+        assertThat(html).contains("dir='rtl'")
+                .contains("text-align:right")
+                .contains("padding:2px 2px 10px 2px")
+                .contains("&lt;تست&gt;<br/>خط دوم");
+    }
+
+    @Test
+    void offlineTurnDialogButtonStatesTrackRequiredFieldsAndServiceSelection() {
+        var emptyState = OfflineTurnClaimDialog.computeButtonState(
+                false, " ", "", "", false, false, null
+        );
+        assertThat(emptyState.searchEnabled()).isFalse();
+        assertThat(emptyState.startServingEnabled()).isFalse();
+        assertThat(emptyState.issueNumberEnabled()).isFalse();
+        assertThat(emptyState.markCompletedEnabled()).isFalse();
+        assertThat(emptyState.completeCurrentEnabled()).isTrue();
+
+        var searchOnly = OfflineTurnClaimDialog.computeButtonState(
+                false, "TK-7K9P2M", "TK-7K9P2M-8Q4", "0000000000", false, false, null
+        );
+        assertThat(searchOnly.searchEnabled()).isTrue();
+        assertThat(searchOnly.startServingEnabled()).isFalse();
+        assertThat(searchOnly.issueNumberEnabled()).isFalse();
+
+        var uncachedValidNoSelector = OfflineTurnClaimDialog.computeButtonState(
+                false, "", "TK-7K9P2M-8Q4", "0010017712", false, false, null
+        );
+        assertThat(uncachedValidNoSelector.startServingEnabled()).isTrue();
+        assertThat(uncachedValidNoSelector.issueNumberEnabled()).isTrue();
+        assertThat(uncachedValidNoSelector.markCompletedEnabled()).isTrue();
+
+        var uncachedVisibleSelectorNoService = OfflineTurnClaimDialog.computeButtonState(
+                false, "", "TK-7K9P2M-8Q4", "0010017712", false, true, null
+        );
+        assertThat(uncachedVisibleSelectorNoService.startServingEnabled()).isTrue();
+        assertThat(uncachedVisibleSelectorNoService.issueNumberEnabled()).isFalse();
+        assertThat(uncachedVisibleSelectorNoService.markCompletedEnabled()).isTrue();
+
+        var uncachedVisibleSelectorWithService = OfflineTurnClaimDialog.computeButtonState(
+                false, "", "TK-7K9P2M-8Q4", "0010017712", false, true, "svc-1"
+        );
+        assertThat(uncachedVisibleSelectorWithService.issueNumberEnabled()).isTrue();
+
+        var busyState = OfflineTurnClaimDialog.computeButtonState(
+                true, "TK", "TK-7K9P2M-8Q4", "0010017712", true, false, "svc-1"
+        );
+        assertThat(busyState.searchEnabled()).isFalse();
+        assertThat(busyState.startServingEnabled()).isFalse();
+        assertThat(busyState.issueNumberEnabled()).isFalse();
+        assertThat(busyState.markCompletedEnabled()).isFalse();
+        assertThat(busyState.completeCurrentEnabled()).isFalse();
     }
 }
